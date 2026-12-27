@@ -449,6 +449,46 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .country .x { opacity: 0; }
 .country:hover .x { opacity: 1; }
 
+/* ---------------- Cover grid (books, films, albums) ---------------- */
+.view-toggle button { padding: 0 7px; }
+.cover-grid {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: 18px 14px;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); grid-auto-flow: dense;
+}
+.cover-grid > .empty { grid-column: 1 / -1; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.cover-card { position: relative; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.cover-card.flash .cover { animation: flash 1.6s ease; }
+.cover {
+  position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; padding: 0; border: 1px solid var(--border);
+  border-radius: 7px; overflow: hidden; cursor: pointer; background: var(--surface-2); box-shadow: var(--shadow);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.cover-grid.square .cover { aspect-ratio: 1 / 1; }
+.cover:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(31, 27, 22, 0.14); }
+.cover-card.open .cover { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover-blank {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px; text-align: center; color: var(--text-3); background: linear-gradient(160deg, var(--surface-2), var(--surface-3));
+}
+.cover-blank .icon { font-size: 26px; }
+.cover-blank b { color: var(--text-2); font-size: 0.86rem; font-weight: 650; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.cover-blank small { font-size: 0.72rem; }
+.cover-check {
+  position: absolute; top: 6px; right: 6px; z-index: 2; background: rgba(255, 255, 255, 0.92);
+  opacity: 0; transition: opacity 0.12s;
+}
+.cover-card:hover .cover-check, .cover-check:focus-visible, .cover-check.on { opacity: 1; }
+.cover-card.done .cover img, .cover-card.done .cover-blank { filter: saturate(0.85); }
+.cover-card.dropped .cover { opacity: 0.45; }
+.cover-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cover-title { font-weight: 600; font-size: 0.86rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cover-sub { font-size: 0.78rem; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cover-meta .stars { margin-top: 2px; }
+.cover-meta .chip-select { align-self: flex-start; margin-top: 3px; opacity: 1; cursor: default; }
+.cover-detail { grid-column: 1 / -1; background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.cover-detail .row-detail { border-top: none; padding-left: 14px; }
+
 /* ---------------- Health & Habits ---------------- */
 .habit-table { display: flex; flex-direction: column; }
 .habit-row {
@@ -569,4 +609,6 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
   .habit-day { height: 24px; }
   .log-fields { grid-template-columns: 1fr 1fr; }
   .workout-row .x { opacity: 1; }
+  .cover-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 10px; }
+  .cover-check { opacity: 1; }
 }

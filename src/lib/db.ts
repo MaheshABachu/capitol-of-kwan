@@ -17,6 +17,8 @@ export type Item = {
   rating?: number
   notes?: string
   link?: string
+  /** Cover URL; '' means looked up and none found. */
+  image?: string
   position: number
 }
 
@@ -30,10 +32,11 @@ type ItemRow = {
   rating: number | null
   notes: string | null
   link: string | null
+  image: string | null
   position: number
 }
 
-const ITEM_COLS = 'id,title,creator,status,started_on,finished_on,rating,notes,link,position'
+const ITEM_COLS = 'id,title,creator,status,started_on,finished_on,rating,notes,link,image,position'
 
 const fromRow = (r: ItemRow): Item => ({
   id: r.id,
@@ -45,6 +48,7 @@ const fromRow = (r: ItemRow): Item => ({
   rating: r.rating ?? undefined,
   notes: r.notes ?? undefined,
   link: r.link ?? undefined,
+  image: r.image ?? undefined,
   position: r.position,
 })
 
@@ -58,6 +62,7 @@ const toRow = (p: Partial<Item>) => {
   if ('rating' in p) r.rating = p.rating ?? null
   if ('notes' in p) r.notes = p.notes ?? null
   if ('link' in p) r.link = p.link ?? null
+  if ('image' in p) r.image = p.image ?? null
   if ('position' in p) r.position = p.position
   return r
 }
@@ -102,13 +107,14 @@ export function useListItems(kind: Kind) {
   )
 
   const add = useCallback(
-    async (entries: { title: string; creator?: string; link?: string }[]) => {
+    async (entries: { title: string; creator?: string; link?: string; image?: string }[]) => {
       const start = items.reduce((m, i) => Math.max(m, i.position), -1) + 1
       const rows = entries.map((e, i) => ({
         kind,
         title: e.title,
         creator: e.creator ?? null,
         link: e.link ?? null,
+        image: e.image ?? null,
         position: start + i,
       }))
       const res = await supabase

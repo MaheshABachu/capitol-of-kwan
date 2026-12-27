@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useListItems, useSetting, type Item, type ItemStatus, type Kind } from '../lib/db'
-import { lookups, type Suggestion } from '../lib/lookup'
+import { findCover, lookups, type Suggestion } from '../lib/lookup'
 import { YEAR, formatDate, inYear, perMonth, todayISO } from '../lib/year'
 import DraftField from './DraftField'
 import Icon from './Icon'
@@ -103,8 +103,12 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   const [newTitle, setNewTitle] = useState('')
   const [newCreator, setNewCreator] = useState('')
   const [newLink, setNewLink] = useState('')
+  const [newImage, setNewImage] = useState<string | undefined>()
   // Title search: suggestions fill in title + creator; Enter on a highlighted one picks it.
   const lookup = lookups[config.kind]
+  const [view, setView] = useSetting<'list' | 'grid'>(`${config.kind}:view`, 'list')
+  const grid = !!lookup && view === 'grid'
+  const retryCover = useCoverBackfill(config.kind, items, update, grid && !loading)
   const [sugs, setSugs] = useState<Suggestion[]>([])
   const [sugOpen, setSugOpen] = useState(false)
   const [sugIdx, setSugIdx] = useState(-1)
@@ -140,6 +144,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   const onList = (s: Suggestion) => items.some((i) => i.title.toLowerCase() === s.title.toLowerCase())
   const pickSug = (s: Suggestion) => {
     picked.current = s.title
+    setNewImage(s.image)
     setNewTitle(s.title)
     if (s.creator) setNewCreator(s.creator)
     setSugs([])
@@ -167,9 +172,11 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!newTitle.trim()) return
+    const image = picked.current && picked.current === newTitle.trim() ? newImage : undefined
     picked.current = ''
+    setNewImage(undefined)
     setSugOpen(false)
-    add([{ title: newTitle.trim(), creator: newCreator.trim() || undefined, link: withScheme(newLink.trim()) }])
+    add([{ title: newTitle.trim(), creator: newCreator.trim() || undefined, link: withScheme(newLink.trim()), image }])
     setNewTitle('')
     setNewCreator('')
     setNewLink('')
@@ -196,6 +203,74 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     setSeeding(false)
     setFilter(backlog)
   }
+
+  const detail = (it: Item) => (
+            <div className="row-detail">
+              <label className="field">
+                <span>{config.creatorLabel}</span>
+                <DraftField value={it.creator} onSave={(creator) => update(it.id, { creator })} />
+              </label>
+              {hasActive && (
+                <label className="field">
+                  <span>Started</span>
+                  <input type="date" className="input" value={it.startedOn ?? ''} onChange={(e) => update(it.id, { startedOn: e.target.value || undefined })} />
+                </label>
+              )}
+              <label className="field">
+                <span>{config.doneVerb}</span>
+                <input
+                  type="date"
+                  className="input"
+                  value={it.finishedOn ?? ''}
+                  onChange={(e) =>
+                    update(it.id, {
+                      finishedOn: e.target.value || undefined,
+                      status: e.target.value ? 'done' : it.status === 'done' ? backlog : it.status,
+                    })
+                  }
+                />
+              </label>
+              <div className="field">
+                <span>Rating</span>
+                <Stars value={it.rating} onChange={(rating) => update(it.id, { rating })} />
+              </div>
+              {config.linkLabel && (
+                <label className="field wide">
+                  <span>{config.linkLabel} link</span>
+                  <DraftField placeholder="https://" value={it.link} onSave={(link) => update(it.id, { link: withScheme(link) })} />
+                </label>
+              )}
+              {lookup && (
+                <label className="field wide">
+                  <span>Cover image</span>
+                  <span style={{ display: 'flex', gap: 6 }}>
+                    <DraftField placeholder="https://… (blank = none)" value={it.image || undefined} onSave={(image) => update(it.id, { image: withScheme(image) ?? '' })} />
+                    <button type="button" className="btn sm" onClick={() => retryCover(it.id)} title="Search for a cover again">
+                      <Icon name="image_search" size="sm" /> Find
+                    </button>
+                  </span>
+                </label>
+              )}
+              <label className="field wide">
+                <span>Notes</span>
+                <DraftField multiline rows={2} placeholder="What stayed with you?" value={it.notes} onSave={(notes) => update(it.id, { notes })} />
+              </label>
+              <div className="actions">
+                <button
+                  className="btn ghost sm danger"
+                  onClick={() => {
+                    if (confirm(`Remove “${it.title}”?`)) {
+                      remove(it.id)
+                      setOpenId(null)
+                    }
+                  }}
+                >
+                  <Icon name="delete" size="sm" /> Remove
+                </button>
+                <button className="btn sm" onClick={() => setOpenId(null)}>Done</button>
+              </div>
+            </div>
+  )
 
   return (
     <div className="page">
@@ -335,6 +410,12 @@ export default function ListTracker({ config }: { config: ListConfig }) {
             <input ref={searchRef} className="input sm" type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search" />
             {!query && <span className="kbd">/</span>}
           </div>
+          {lookup && (
+            <div className="seg view-toggle" role="radiogroup" aria-label="View">
+              <button role="radio" aria-checked={!grid} className={!grid ? 'on' : ''} onClick={() => setView('list')} title="List"><Icon name="view_list" size="sm" /></button>
+              <button role="radio" aria-checked={grid} className={grid ? 'on' : ''} onClick={() => setView('grid')} title="Grid"><Icon name="grid_view" size="sm" /></button>
+            </div>
+          )}
           <select className="select sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
             <option value="list">List order</option>
             <option value="recent">Recent</option>
@@ -344,7 +425,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         </div>
       </div>
 
-      <ul className="list" ref={listRef}>
+      <ul className={grid ? `cover-grid ${config.kind === 'album' ? 'square' : ''}` : 'list'} ref={listRef}>
         {loading && <li className="empty">Loading…</li>}
         {!loading && !items.length && (
           <li className="empty">
@@ -356,7 +437,50 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         )}
         {!loading && !!items.length && !visible.length && <li className="empty">{query ? `No match for “${query}”.` : 'Nothing in this view.'}</li>}
 
-        {visible.map((it) => {
+        {grid &&
+          visible.map((it) => {
+            const open = openId === it.id
+            const isDone = it.status === 'done'
+            return (
+              <Fragment key={it.id}>
+                <li
+                  data-id={it.id}
+                  className={`cover-card ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''}`}
+                  onAnimationEnd={() => setFlashId(null)}
+                >
+                  <button className="cover" onClick={() => setOpenId(open ? null : it.id)} aria-expanded={open} aria-label={`${it.title}: details`}>
+                    <span className="cover-blank" aria-hidden>
+                      <Icon name={config.icon} />
+                      <b>{it.title}</b>
+                      {it.creator && <small>{it.creator}</small>}
+                    </span>
+                    {it.image && <img src={it.image} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                  </button>
+                  <button
+                    className={`check cover-check ${isDone ? 'on' : ''}`}
+                    aria-pressed={isDone}
+                    aria-label={`${isDone ? 'Unmark' : 'Mark'} ${it.title} ${config.doneVerb.toLowerCase()}`}
+                    title={isDone ? 'Undo' : config.doneVerb}
+                    onClick={() => setStatus(it, isDone ? backlog : 'done')}
+                  >
+                    {isDone ? '✓' : ''}
+                  </button>
+                  <div className="cover-meta">
+                    <span className="cover-title" title={it.title}>{it.title}</span>
+                    {it.creator && <span className="cover-sub">{it.creator}</span>}
+                    {isDone ? (
+                      <Stars value={it.rating} onChange={(rating) => update(it.id, { rating })} />
+                    ) : (
+                      it.status !== backlog && <span className={`chip-select s-${it.status}`}>{label(it.status)}</span>
+                    )}
+                  </div>
+                </li>
+                {open && <li className="cover-detail">{detail(it)}</li>}
+              </Fragment>
+            )
+          })}
+
+        {!grid && visible.map((it) => {
           const open = openId === it.id
           const isDone = it.status === 'done'
           return (
@@ -415,62 +539,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                 </div>
               </div>
 
-              {open && (
-                <div className="row-detail">
-                  <label className="field">
-                    <span>{config.creatorLabel}</span>
-                    <DraftField value={it.creator} onSave={(creator) => update(it.id, { creator })} />
-                  </label>
-                  {hasActive && (
-                    <label className="field">
-                      <span>Started</span>
-                      <input type="date" className="input" value={it.startedOn ?? ''} onChange={(e) => update(it.id, { startedOn: e.target.value || undefined })} />
-                    </label>
-                  )}
-                  <label className="field">
-                    <span>{config.doneVerb}</span>
-                    <input
-                      type="date"
-                      className="input"
-                      value={it.finishedOn ?? ''}
-                      onChange={(e) =>
-                        update(it.id, {
-                          finishedOn: e.target.value || undefined,
-                          status: e.target.value ? 'done' : it.status === 'done' ? backlog : it.status,
-                        })
-                      }
-                    />
-                  </label>
-                  <div className="field">
-                    <span>Rating</span>
-                    <Stars value={it.rating} onChange={(rating) => update(it.id, { rating })} />
-                  </div>
-                  {config.linkLabel && (
-                    <label className="field wide">
-                      <span>{config.linkLabel} link</span>
-                      <DraftField placeholder="https://" value={it.link} onSave={(link) => update(it.id, { link: withScheme(link) })} />
-                    </label>
-                  )}
-                  <label className="field wide">
-                    <span>Notes</span>
-                    <DraftField multiline rows={2} placeholder="What stayed with you?" value={it.notes} onSave={(notes) => update(it.id, { notes })} />
-                  </label>
-                  <div className="actions">
-                    <button
-                      className="btn ghost sm danger"
-                      onClick={() => {
-                        if (confirm(`Remove “${it.title}”?`)) {
-                          remove(it.id)
-                          setOpenId(null)
-                        }
-                      }}
-                    >
-                      <Icon name="delete" size="sm" /> Remove
-                    </button>
-                    <button className="btn sm" onClick={() => setOpenId(null)}>Done</button>
-                  </div>
-                </div>
-              )}
+              {open && detail(it)}
             </li>
           )
         })}
@@ -488,4 +557,67 @@ export default function ListTracker({ config }: { config: ListConfig }) {
       )}
     </div>
   )
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Looks up covers for items that have never been checked (image undefined), one at a time,
+ * and saves each result ('' when nothing matched, so it isn't searched again).
+ * Throttled errors leave the item unchecked so the next visit retries it.
+ */
+function useCoverBackfill(kind: Kind, items: Item[], update: (id: string, patch: Partial<Item>) => void, enabled: boolean) {
+  const itemsRef = useRef(items)
+  const tried = useRef(new Set<string>())
+  const ctrl = useRef<AbortController | null>(null)
+  useEffect(() => {
+    itemsRef.current = items
+  })
+  const [tick, setTick] = useState(0)
+  const pending = items.some((i) => i.image === undefined)
+
+  // Stop only when the grid is turned off or the page is left, not on every saved cover.
+  useEffect(() => {
+    if (!enabled) return
+    return () => {
+      ctrl.current?.abort()
+      ctrl.current = null
+    }
+  }, [enabled, kind])
+
+  useEffect(() => {
+    if (!enabled || !pending || ctrl.current) return
+    const c = new AbortController()
+    ctrl.current = c
+    ;(async () => {
+      try {
+        for (;;) {
+          const next = itemsRef.current.find((i) => i.image === undefined && !tried.current.has(i.id))
+          if (!next || c.signal.aborted) break
+          tried.current.add(next.id)
+          try {
+            const image = await findCover(kind, next.title, next.creator, c.signal)
+            if (!c.signal.aborted) update(next.id, { image: image ?? '' })
+          } catch (err) {
+            if (c.signal.aborted) break
+            // Throttled: let this item be retried on a later visit, and slow down.
+            if (err instanceof Error && /429/.test(err.message)) {
+              tried.current.delete(next.id)
+              await sleep(8000)
+              tried.current.add(next.id)
+            }
+          }
+          await sleep(350)
+        }
+      } finally {
+        if (ctrl.current === c) ctrl.current = null
+      }
+    })()
+  }, [enabled, pending, tick, kind, update])
+
+  return (id: string) => {
+    tried.current.delete(id)
+    update(id, { image: undefined })
+    setTick((t) => t + 1)
+  }
 }
