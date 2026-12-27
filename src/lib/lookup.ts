@@ -90,3 +90,51 @@ export async function findCover(kind: Kind, title: string, creator: string | und
   }
   return undefined
 }
+
+/**
+ * Covers for many films at once: Wikipedia answers up to 50 exact article titles per request.
+ * Tries "Title (YEAR film)", then "Title (film)", then "Title"; returns id -> image for the hits.
+ */
+export async function findMovieCoversBatch(items: { id: string; title: string }[], signal: AbortSignal) {
+  type Page = { title: string; missing?: string; description?: string; thumbnail?: { source: string } }
+  type R = { query?: { normalized?: { from: string; to: string }[]; redirects?: { from: string; to: string }[]; pages?: Record<string, Page> } }
+  const found: Record<string, string> = {}
+  const parsed = items.map((it) => ({
+    id: it.id,
+    year: it.title.match(/\((\d{4})\)\s*$/)?.[1],
+    // Straight apostrophes, and drop notes like "(Netflix)" or "(with Patrick Stewart)".
+    base: it.title
+      .replace(/[’‘]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/\s*\((?!\d{4}\))[^)]*\)/g, '')
+      .replace(/\s*\(\d{4}\)\s*$/, '')
+      .trim(),
+  }))
+  const rounds: ((p: (typeof parsed)[number]) => string | undefined)[] = [
+    (p) => (p.year ? `${p.base} (${p.year} film)` : undefined),
+    (p) => `${p.base} (film)`,
+    (p) => p.base,
+  ]
+  for (const guess of rounds) {
+    const todo = parsed.filter((p) => !found[p.id]).map((p) => ({ p, t: guess(p) })).filter((x): x is { p: (typeof parsed)[number]; t: string } => !!x.t)
+    for (let i = 0; i < todo.length; i += 50) {
+      const chunk = todo.slice(i, i + 50)
+      const d = await getJSON<R>(
+        `https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages|description&piprop=thumbnail&pithumbsize=320&pilicense=any&titles=${encodeURIComponent(chunk.map((c) => c.t).join('|'))}`,
+        signal,
+      )
+      const norm = new Map((d.query?.normalized ?? []).map((n) => [n.from, n.to]))
+      const redir = new Map((d.query?.redirects ?? []).map((r) => [r.from, r.to]))
+      const pages = new Map(Object.values(d.query?.pages ?? {}).map((pg) => [pg.title, pg]))
+      for (const { p, t } of chunk) {
+        const n = norm.get(t) ?? t
+        const pg = pages.get(redir.get(n) ?? n)
+        const desc = pg?.description ?? ''
+        if (!pg || pg.missing !== undefined || !pg.thumbnail || !/\bfilm\b/i.test(desc)) continue
+        if (p.year && !desc.includes(p.year) && !(pg.title.includes(p.year))) continue
+        found[p.id] = pg.thumbnail.source
+      }
+    }
+  }
+  return found
+}

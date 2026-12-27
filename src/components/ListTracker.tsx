@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useListItems, useSetting, type Item, type ItemStatus, type Kind } from '../lib/db'
-import { findCover, lookups, type Suggestion } from '../lib/lookup'
+import { findCover, findMovieCoversBatch, lookups, type Suggestion } from '../lib/lookup'
 import { YEAR, formatDate, inYear, perMonth, todayISO } from '../lib/year'
 import DraftField from './DraftField'
 import Icon from './Icon'
@@ -99,16 +99,17 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     return list
   }, [items, filter, query, sort])
 
+  const lookup = lookups[config.kind]
+  const [view, setView] = useSetting<'list' | 'grid'>(`${config.kind}:view`, 'list')
+  const grid = !!lookup && view === 'grid'
+  const retryCover = useCoverBackfill(config.kind, items, visible, update, grid && !loading)
+
   // Quick add
   const [newTitle, setNewTitle] = useState('')
   const [newCreator, setNewCreator] = useState('')
   const [newLink, setNewLink] = useState('')
   const [newImage, setNewImage] = useState<string | undefined>()
   // Title search: suggestions fill in title + creator; Enter on a highlighted one picks it.
-  const lookup = lookups[config.kind]
-  const [view, setView] = useSetting<'list' | 'grid'>(`${config.kind}:view`, 'list')
-  const grid = !!lookup && view === 'grid'
-  const retryCover = useCoverBackfill(config.kind, items, update, grid && !loading)
   const [sugs, setSugs] = useState<Suggestion[]>([])
   const [sugOpen, setSugOpen] = useState(false)
   const [sugIdx, setSugIdx] = useState(-1)
@@ -454,7 +455,16 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                       <b>{it.title}</b>
                       {it.creator && <small>{it.creator}</small>}
                     </span>
-                    {it.image && <img src={it.image} alt="" loading="lazy" onError={(e) => (e.currentTarget.style.display = 'none')} />}
+                    {it.image && (
+                      <img
+                        src={it.image}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        onLoad={(e) => e.currentTarget.classList.add('loaded')}
+                        onError={(e) => (e.currentTarget.style.display = 'none')}
+                      />
+                    )}
                   </button>
                   <button
                     className={`check cover-check ${isDone ? 'on' : ''}`}
@@ -561,17 +571,28 @@ export default function ListTracker({ config }: { config: ListConfig }) {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// How hard each source can be pushed: parallel lookups and the pause after each one.
+// Apple's search allows roughly 20 requests a minute, so albums go one at a time.
+const PACE: Partial<Record<Kind, { workers: number; gap: number }>> = {
+  book: { workers: 4, gap: 0 },
+  movie: { workers: 2, gap: 250 },
+  album: { workers: 1, gap: 2500 },
+}
+const isThrottled = (err: unknown) => err instanceof Error && /\((403|429)\)/.test(err.message)
+
 /**
- * Looks up covers for items that have never been checked (image undefined), one at a time,
- * and saves each result ('' when nothing matched, so it isn't searched again).
- * Throttled errors leave the item unchecked so the next visit retries it.
+ * Looks up covers for items never checked (image undefined), what's on screen first, and saves each
+ * ('' when nothing matched, so it isn't searched again). Films go to Wikipedia 50 at a time first;
+ * the rest are searched one by one at each source's pace. Throttled lookups are retried later.
  */
-function useCoverBackfill(kind: Kind, items: Item[], update: (id: string, patch: Partial<Item>) => void, enabled: boolean) {
+function useCoverBackfill(kind: Kind, items: Item[], visible: Item[], update: (id: string, patch: Partial<Item>) => void, enabled: boolean) {
   const itemsRef = useRef(items)
+  const visibleRef = useRef(visible)
   const tried = useRef(new Set<string>())
   const ctrl = useRef<AbortController | null>(null)
   useEffect(() => {
     itemsRef.current = items
+    visibleRef.current = visible
   })
   const [tick, setTick] = useState(0)
   const pending = items.some((i) => i.image === undefined)
@@ -589,26 +610,53 @@ function useCoverBackfill(kind: Kind, items: Item[], update: (id: string, patch:
     if (!enabled || !pending || ctrl.current) return
     const c = new AbortController()
     ctrl.current = c
+    const pace = PACE[kind] ?? { workers: 1, gap: 1000 }
+    const queue = () => {
+      const seen = new Set<string>()
+      return [...visibleRef.current, ...itemsRef.current].filter((i) => {
+        if (seen.has(i.id) || i.image !== undefined || tried.current.has(i.id)) return false
+        seen.add(i.id)
+        return true
+      })
+    }
+    let pausedUntil = 0
     ;(async () => {
       try {
-        for (;;) {
-          const next = itemsRef.current.find((i) => i.image === undefined && !tried.current.has(i.id))
-          if (!next || c.signal.aborted) break
-          tried.current.add(next.id)
+        if (kind === 'movie') {
+          const batch = queue()
           try {
-            const image = await findCover(kind, next.title, next.creator, c.signal)
-            if (!c.signal.aborted) update(next.id, { image: image ?? '' })
-          } catch (err) {
-            if (c.signal.aborted) break
-            // Throttled: let this item be retried on a later visit, and slow down.
-            if (err instanceof Error && /429/.test(err.message)) {
-              tried.current.delete(next.id)
-              await sleep(8000)
-              tried.current.add(next.id)
+            const found = await findMovieCoversBatch(batch, c.signal)
+            for (const it of batch) if (found[it.id] && !c.signal.aborted) {
+              tried.current.add(it.id)
+              update(it.id, { image: found[it.id] })
             }
+          } catch {
+            // Fall through to one-by-one search.
           }
-          await sleep(350)
         }
+        const worker = async () => {
+          for (;;) {
+            if (c.signal.aborted) return
+            const wait = pausedUntil - Date.now()
+            if (wait > 0) await sleep(wait)
+            const next = queue()[0]
+            if (!next) return
+            tried.current.add(next.id)
+            try {
+              const image = await findCover(kind, next.title, next.creator, c.signal)
+              if (!c.signal.aborted) update(next.id, { image: image ?? '' })
+            } catch (err) {
+              if (c.signal.aborted) return
+              if (isThrottled(err)) {
+                // Back off for everyone, and put this item back in line.
+                pausedUntil = Date.now() + 60_000
+                tried.current.delete(next.id)
+              }
+            }
+            if (pace.gap) await sleep(pace.gap)
+          }
+        }
+        await Promise.all(Array.from({ length: pace.workers }, worker))
       } finally {
         if (ctrl.current === c) ctrl.current = null
       }
