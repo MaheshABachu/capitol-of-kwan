@@ -1,0 +1,49 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import Layout from './components/Layout'
+import RequireAuth from './components/RequireAuth'
+import { AuthProvider, useAuth } from './lib/auth'
+import Books from './pages/Books'
+import Dashboard from './pages/Dashboard'
+import Guitar from './pages/Guitar'
+import Health from './pages/Health'
+import Home from './pages/Home'
+import Movies from './pages/Movies'
+import Music from './pages/Music'
+import Religious from './pages/Religious'
+import SignIn from './pages/SignIn'
+import TrackerPlaceholder from './pages/TrackerPlaceholder'
+import Trips from './pages/Trips'
+
+const guard = (el: React.ReactNode) => <RequireAuth>{el}</RequireAuth>
+
+/** Signed in: the dashboard. Signed out: the landing page. */
+function Root() {
+  const { session, loading } = useAuth()
+  if (loading) return null
+  return session ? guard(<Dashboard />) : <Home />
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<Root />} />
+            <Route path="principles" element={<Navigate to="/" replace />} />
+            <Route path="signin" element={<SignIn />} />
+            <Route path="books" element={guard(<Books />)} />
+            <Route path="movies" element={guard(<Movies />)} />
+            <Route path="music" element={guard(<Music />)} />
+            <Route path="guitar" element={guard(<Guitar />)} />
+            <Route path="trips" element={guard(<Trips />)} />
+            <Route path="religious" element={guard(<Religious />)} />
+            <Route path="health" element={guard(<Health />)} />
+            <Route path="habits" element={<Navigate to="/health" replace />} />
+            <Route path=":slug" element={<TrackerPlaceholder />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  )
+}

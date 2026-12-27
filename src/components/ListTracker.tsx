@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useListItems, useSetting, type Item, type ItemStatus, type Kind } from '../lib/db'
+import { lookups, type Suggestion } from '../lib/lookup'
+import { YEAR, formatDate, inYear, perMonth, todayISO } from '../lib/year'
+import DraftField from './DraftField'
+import Icon from './Icon'
+import { Metric, PaceBadge, PageHeader, ProgressBar, Spark, Stars, isTypingTarget } from './ui'
+
+export type Status = { id: ItemStatus; label: string }
+
+export type ListConfig = {
+  kind: Kind
+  icon: string
+  title: string // short page title, e.g. "Books"
+  subtitle: string // one line, e.g. "2027 read list"
+  noun: { one: string; many: string }
+  creatorLabel: string // "Author" / "Director" / "Artist"
+  statuses: Status[] // first = backlog; must include 'done'; may include 'active'
+  doneVerb: string // "Finished" / "Watched"
+  seed: { title: string; creator?: string; link?: string }[]
+  seedLabel: string
+  linkLabel?: string // enables a link field (e.g. lesson video)
+  review?: { site: string; url: (title: string, creator?: string) => string } // search link on a review site
+  allowRandomPick?: boolean
+}
+
+type Sort = 'list' | 'recent' | 'rating' | 'title'
+
+const withScheme = (l?: string) => (!l ? undefined : /^https?:\/\//i.test(l) ? l : `https://${l}`)
+
+export default function ListTracker({ config }: { config: ListConfig }) {
+  const { statuses, noun } = config
+  const backlog = statuses[0].id
+  const hasActive = statuses.some((s) => s.id === 'active')
+  const label = (id: string) => statuses.find((s) => s.id === id)?.label ?? id
+
+  const { items, loading, error, clearError, update, add, remove } = useListItems(config.kind)
+  const [goal, setGoal] = useSetting<number>(`${config.kind}:goal`, config.seed.length)
+  const [seeding, setSeeding] = useState(false)
+
+  const [filter, setFilter] = useState<string>(hasActive ? 'active' : backlog)
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<Sort>('list')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [flashId, setFlashId] = useState<string | null>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const addRef = useRef<HTMLInputElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // If the default "in progress" tab is empty once loaded, fall back to the backlog.
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    if (loading || settled) return
+    setSettled(true)
+    if (filter === 'active' && !items.some((i) => i.status === 'active')) setFilter(backlog)
+  }, [loading, settled, filter, items, backlog])
+
+  // Shortcuts: n = new, / = search, Esc = close detail.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenId(null)
+      if (isTypingTarget(e) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'n') {
+        e.preventDefault()
+        addRef.current?.focus()
+      } else if (e.key === '/') {
+        e.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const setStatus = (it: Item, status: ItemStatus) => {
+    const patch: Partial<Item> = { status }
+    if (status === 'done' && !it.finishedOn) patch.finishedOn = todayISO()
+    if (status !== 'done') patch.finishedOn = undefined
+    if (status === 'active' && !it.startedOn) patch.startedOn = todayISO()
+    update(it.id, patch)
+  }
+
+  const doneThisYear = items.filter((i) => i.status === 'done' && inYear(i.finishedOn))
+  const rated = items.filter((i) => i.status === 'done' && i.rating)
+  const avg = rated.length ? rated.reduce((s, i) => s + (i.rating ?? 0), 0) / rated.length : 0
+  const counts: Record<string, number> = { all: items.length }
+  for (const s of statuses) counts[s.id] = items.filter((i) => i.status === s.id).length
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    const list = items.filter(
+      (i) =>
+        (q ? true : filter === 'all' || i.status === filter) &&
+        (!q || i.title.toLowerCase().includes(q) || i.creator?.toLowerCase().includes(q)),
+    )
+    if (sort === 'recent') return [...list].sort((a, b) => (b.finishedOn ?? b.startedOn ?? '').localeCompare(a.finishedOn ?? a.startedOn ?? ''))
+    if (sort === 'rating') return [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    if (sort === 'title') return [...list].sort((a, b) => a.title.localeCompare(b.title))
+    return list
+  }, [items, filter, query, sort])
+
+  // Quick add
+  const [newTitle, setNewTitle] = useState('')
+  const [newCreator, setNewCreator] = useState('')
+  const [newLink, setNewLink] = useState('')
+  // Title search: suggestions fill in title + creator; Enter on a highlighted one picks it.
+  const lookup = lookups[config.kind]
+  const [sugs, setSugs] = useState<Suggestion[]>([])
+  const [sugOpen, setSugOpen] = useState(false)
+  const [sugIdx, setSugIdx] = useState(-1)
+  const [sugState, setSugState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const picked = useRef('')
+  useEffect(() => {
+    const q = newTitle.trim()
+    if (!lookup || q.length < 2 || q === picked.current) {
+      setSugs([])
+      setSugState('idle')
+      return
+    }
+    const ctrl = new AbortController()
+    const t = setTimeout(() => {
+      setSugState('loading')
+      lookup
+        .search(q, ctrl.signal)
+        .then((r) => {
+          setSugs(r)
+          setSugIdx(-1)
+          setSugState('idle')
+        })
+        .catch((err) => {
+          if (!ctrl.signal.aborted) setSugState(err instanceof Error ? 'error' : 'idle')
+        })
+    }, 300)
+    return () => {
+      clearTimeout(t)
+      ctrl.abort()
+    }
+  }, [newTitle, lookup])
+
+  const onList = (s: Suggestion) => items.some((i) => i.title.toLowerCase() === s.title.toLowerCase())
+  const pickSug = (s: Suggestion) => {
+    picked.current = s.title
+    setNewTitle(s.title)
+    if (s.creator) setNewCreator(s.creator)
+    setSugs([])
+    setSugOpen(false)
+    addRef.current?.focus()
+  }
+  const showSugs = sugOpen && newTitle.trim().length >= 2 && (sugs.length > 0 || sugState !== 'idle')
+  const onTitleKey = (e: React.KeyboardEvent) => {
+    if (!showSugs || !sugs.length) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setSugIdx((i) => (i + 1) % sugs.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setSugIdx((i) => (i <= 0 ? sugs.length - 1 : i - 1))
+    } else if (e.key === 'Enter' && sugIdx >= 0) {
+      e.preventDefault()
+      pickSug(sugs[sugIdx])
+    } else if (e.key === 'Escape') {
+      e.stopPropagation()
+      setSugOpen(false)
+    }
+  }
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newTitle.trim()) return
+    picked.current = ''
+    setSugOpen(false)
+    add([{ title: newTitle.trim(), creator: newCreator.trim() || undefined, link: withScheme(newLink.trim()) }])
+    setNewTitle('')
+    setNewCreator('')
+    setNewLink('')
+    if (filter !== 'all' && filter !== backlog) setFilter(backlog)
+    addRef.current?.focus()
+  }
+
+  const pickRandom = () => {
+    const pool = items.filter((i) => i.status === backlog)
+    if (!pool.length) return
+    const pick = pool[Math.floor(Math.random() * pool.length)]
+    setQuery('')
+    setFilter(backlog)
+    setSort('list')
+    setFlashId(pick.id)
+    requestAnimationFrame(() =>
+      listRef.current?.querySelector(`[data-id="${pick.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+    )
+  }
+
+  const loadSeed = async () => {
+    setSeeding(true)
+    await add(config.seed)
+    setSeeding(false)
+    setFilter(backlog)
+  }
+
+  return (
+    <div className="page">
+      <PageHeader
+        icon={config.icon}
+        title={config.title}
+        sub={config.subtitle}
+        actions={
+          config.allowRandomPick && (
+            <button className="btn" onClick={pickRandom} disabled={!counts[backlog]}>
+              <Icon name="shuffle" size="sm" /> Pick one
+            </button>
+          )
+        }
+      />
+
+      {error && (
+        <div className="alert" role="alert">
+          Couldn’t save: {error}
+          <button className="btn ghost sm" onClick={clearError}>Dismiss</button>
+        </div>
+      )}
+
+      <section className="card summary" style={{ marginBottom: 12 }}>
+        <div className="metric" style={{ minWidth: 150 }}>
+          <span className="metric-label">{config.doneVerb} in {YEAR}</span>
+          <span className="metric-value">
+            {doneThisYear.length}
+            <small>
+              {' '}
+              /{' '}
+              <input
+                className="goal-input"
+                type="number"
+                min={1}
+                value={goal}
+                title="Yearly goal: click to edit"
+                aria-label={`Yearly goal (${noun.many})`}
+                onChange={(e) => setGoal(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </small>
+          </span>
+          <ProgressBar value={doneThisYear.length} max={goal} label={`${noun.many} toward goal`} />
+        </div>
+        <PaceBadge done={doneThisYear.length} goal={goal} unit={noun.many} />
+        {hasActive && <Metric label={label('active')} value={counts.active} />}
+        <Metric label={label(backlog)} value={counts[backlog]} />
+        <Metric label="Avg rating" value={avg ? <>{avg.toFixed(1)}<small> ★</small></> : '—'} />
+        <span className="spacer" />
+        <Spark counts={perMonth(doneThisYear.map((i) => i.finishedOn))} unit={noun.many} label={`${noun.many} ${config.doneVerb.toLowerCase()} per month, ${YEAR}`} />
+      </section>
+
+      <form className="quick-add" onSubmit={submit}>
+        <span className="plus" aria-hidden>+</span>
+        <input
+          ref={addRef}
+          className="input main"
+          placeholder={lookup ? `Add a ${noun.one}: type to search…` : `Add a ${noun.one}…`}
+          value={newTitle}
+          onChange={(e) => {
+            setNewTitle(e.target.value)
+            setSugOpen(true)
+          }}
+          onKeyDown={onTitleKey}
+          onFocus={() => setSugOpen(true)}
+          onBlur={() => setTimeout(() => setSugOpen(false), 150)}
+          aria-label={`New ${noun.one} title`}
+          role={lookup ? 'combobox' : undefined}
+          aria-expanded={lookup ? showSugs : undefined}
+          aria-controls={lookup ? 'add-suggestions' : undefined}
+          aria-autocomplete={lookup ? 'list' : undefined}
+          aria-activedescendant={showSugs && sugIdx >= 0 ? `sug-${sugIdx}` : undefined}
+          autoComplete="off"
+        />
+        {showSugs && (
+          <ul className="suggest" id="add-suggestions" role="listbox" aria-label={`${lookup!.source} results`}>
+            {sugs.map((s, i) => (
+              <li
+                key={`${s.title}|${s.creator}|${i}`}
+                id={`sug-${i}`}
+                role="option"
+                aria-selected={i === sugIdx}
+                className={`suggest-item ${i === sugIdx ? 'active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pickSug(s)
+                }}
+                onMouseEnter={() => setSugIdx(i)}
+              >
+                {s.image ? <img src={s.image} alt="" className="suggest-img" loading="lazy" /> : <span className="suggest-img blank"><Icon name={config.icon} size="sm" /></span>}
+                <span className="suggest-text">
+                  <b>{s.title}</b>
+                  <small>{[s.creator, s.year].filter(Boolean).join(' · ') || s.detail}</small>
+                </span>
+                {onList(s) && <span className="pace-badge neutral">On list</span>}
+              </li>
+            ))}
+            {sugState === 'loading' && !sugs.length && <li className="suggest-note">Searching {lookup!.source}…</li>}
+            {sugState === 'error' && <li className="suggest-note">Search unavailable. Type the title and add it by hand.</li>}
+            {sugs.length > 0 && <li className="suggest-note">↑↓ to choose · Enter to fill · from {lookup!.source}</li>}
+          </ul>
+        )}
+        <span className="divider" />
+        <input className="input side" placeholder={config.creatorLabel} value={newCreator} onChange={(e) => setNewCreator(e.target.value)} aria-label={config.creatorLabel} />
+        {config.linkLabel && (
+          <>
+            <span className="divider" />
+            <input className="input side" placeholder={`${config.linkLabel} link`} value={newLink} onChange={(e) => setNewLink(e.target.value)} aria-label={`${config.linkLabel} link`} />
+          </>
+        )}
+        {newTitle ? (
+          <button className="btn primary" type="submit">Add</button>
+        ) : (
+          <span className="kbd" title="Press n to add" style={{ marginRight: 6 }}>n</span>
+        )}
+      </form>
+
+      <div className="toolbar">
+        <div className="seg" role="tablist">
+          {[...statuses, { id: 'all' as const, label: 'All' }].map((s) => (
+            <button
+              key={s.id}
+              role="tab"
+              aria-selected={!query && filter === s.id}
+              className={!query && filter === s.id ? 'on' : ''}
+              onClick={() => {
+                setFilter(s.id)
+                setQuery('')
+              }}
+            >
+              {s.label} <span className="count">{counts[s.id]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="toolbar-right">
+          <div className="search-wrap">
+            <input ref={searchRef} className="input sm" type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search" />
+            {!query && <span className="kbd">/</span>}
+          </div>
+          <select className="select sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+            <option value="list">List order</option>
+            <option value="recent">Recent</option>
+            <option value="rating">Rating</option>
+            <option value="title">A–Z</option>
+          </select>
+        </div>
+      </div>
+
+      <ul className="list" ref={listRef}>
+        {loading && <li className="empty">Loading…</li>}
+        {!loading && !items.length && (
+          <li className="empty">
+            <p>Nothing here yet. Add a {noun.one} above, or start from the 2027 Goals doc.</p>
+            <button className="btn accent" onClick={loadSeed} disabled={seeding}>
+              {seeding ? 'Loading…' : `${config.seedLabel} · ${config.seed.length}`}
+            </button>
+          </li>
+        )}
+        {!loading && !!items.length && !visible.length && <li className="empty">{query ? `No match for “${query}”.` : 'Nothing in this view.'}</li>}
+
+        {visible.map((it) => {
+          const open = openId === it.id
+          const isDone = it.status === 'done'
+          return (
+            <li
+              key={it.id}
+              data-id={it.id}
+              className={`row ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''}`}
+              onAnimationEnd={() => setFlashId(null)}
+            >
+              <div className="row-main">
+                <button
+                  className={`check ${isDone ? 'on' : ''}`}
+                  aria-pressed={isDone}
+                  aria-label={`${isDone ? 'Unmark' : 'Mark'} ${it.title} ${config.doneVerb.toLowerCase()}`}
+                  title={isDone ? 'Undo' : config.doneVerb}
+                  onClick={() => setStatus(it, isDone ? backlog : 'done')}
+                >
+                  {isDone ? '✓' : ''}
+                </button>
+                <button className="row-text" onClick={() => setOpenId(open ? null : it.id)} aria-expanded={open}>
+                  <span className="row-title">{it.title}</span>
+                  {it.creator && <span className="row-sub">{it.creator}</span>}
+                </button>
+                <div className="row-meta">
+                  {config.linkLabel && it.link && (
+                    <a className="link-chip" href={it.link} target="_blank" rel="noreferrer noopener" title={it.link}>
+                      {config.linkLabel} ↗
+                    </a>
+                  )}
+                  {config.review && (
+                    <a className="link-chip review-chip" href={config.review.url(it.title, it.creator)} target="_blank" rel="noreferrer noopener" title={`Find “${it.title}” on ${config.review.site}`}>
+                      {config.review.site} ↗
+                    </a>
+                  )}
+                  {isDone && <Stars ghost value={it.rating} onChange={(rating) => update(it.id, { rating })} />}
+                  <span className="row-date">
+                    {isDone
+                      ? formatDate(it.finishedOn).replace(`, ${YEAR}`, '')
+                      : it.status === 'active' && it.startedOn
+                        ? `since ${formatDate(it.startedOn).replace(`, ${YEAR}`, '')}`
+                        : ''}
+                  </span>
+                  <select
+                    className={`chip-select s-${it.status}`}
+                    value={it.status}
+                    onChange={(e) => setStatus(it, e.target.value as ItemStatus)}
+                    aria-label={`Status of ${it.title}`}
+                  >
+                    {statuses.map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                  </select>
+                  <button className="btn ghost sm icon row-more" onClick={() => setOpenId(open ? null : it.id)} aria-label="Details" title="Details">
+                    <Icon name={open ? 'expand_less' : 'expand_more'} size="sm" />
+                  </button>
+                </div>
+              </div>
+
+              {open && (
+                <div className="row-detail">
+                  <label className="field">
+                    <span>{config.creatorLabel}</span>
+                    <DraftField value={it.creator} onSave={(creator) => update(it.id, { creator })} />
+                  </label>
+                  {hasActive && (
+                    <label className="field">
+                      <span>Started</span>
+                      <input type="date" className="input" value={it.startedOn ?? ''} onChange={(e) => update(it.id, { startedOn: e.target.value || undefined })} />
+                    </label>
+                  )}
+                  <label className="field">
+                    <span>{config.doneVerb}</span>
+                    <input
+                      type="date"
+                      className="input"
+                      value={it.finishedOn ?? ''}
+                      onChange={(e) =>
+                        update(it.id, {
+                          finishedOn: e.target.value || undefined,
+                          status: e.target.value ? 'done' : it.status === 'done' ? backlog : it.status,
+                        })
+                      }
+                    />
+                  </label>
+                  <div className="field">
+                    <span>Rating</span>
+                    <Stars value={it.rating} onChange={(rating) => update(it.id, { rating })} />
+                  </div>
+                  {config.linkLabel && (
+                    <label className="field wide">
+                      <span>{config.linkLabel} link</span>
+                      <DraftField placeholder="https://" value={it.link} onSave={(link) => update(it.id, { link: withScheme(link) })} />
+                    </label>
+                  )}
+                  <label className="field wide">
+                    <span>Notes</span>
+                    <DraftField multiline rows={2} placeholder="What stayed with you?" value={it.notes} onSave={(notes) => update(it.id, { notes })} />
+                  </label>
+                  <div className="actions">
+                    <button
+                      className="btn ghost sm danger"
+                      onClick={() => {
+                        if (confirm(`Remove “${it.title}”?`)) {
+                          remove(it.id)
+                          setOpenId(null)
+                        }
+                      }}
+                    >
+                      <Icon name="delete" size="sm" /> Remove
+                    </button>
+                    <button className="btn sm" onClick={() => setOpenId(null)}>Done</button>
+                  </div>
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+
+      {!!items.length && (
+        <div className="list-foot">
+          <span>
+            {visible.length} of {items.length} {noun.many}
+          </span>
+          <span>
+            <span className="kbd">n</span> add · <span className="kbd">/</span> search · <span className="kbd">esc</span> close
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
