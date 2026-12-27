@@ -1,5 +1,5 @@
 // Title search for the quick-add boxes. Free, keyless APIs that allow browser requests:
-// Open Library (books), Wikidata (films), Apple iTunes Search (albums).
+// Open Library (books), Wikipedia (films), Apple iTunes Search (albums).
 import type { Kind } from './db'
 
 export type Suggestion = { title: string; creator?: string; year?: string; image?: string; detail?: string }
@@ -27,18 +27,25 @@ const books: Lookup = async (q, signal) => {
 }
 
 const movies: Lookup = async (q, signal) => {
-  type R = { search: { label?: string; description?: string }[] }
+  // Wikipedia: film articles carry a short description ("1972 film by …") and the poster thumbnail.
+  type R = { query?: { pages: Record<string, { title: string; index: number; description?: string; thumbnail?: { source: string } }> } }
   const d = await getJSON<R>(
-    `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=en&uselang=en&type=item&limit=30&format=json&origin=*`,
+    `https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=prefixsearch&gpssearch=${encodeURIComponent(q)}&gpslimit=25&prop=pageimages|description&piprop=thumbnail&pithumbsize=120&pilicense=any`,
     signal,
   )
-  return d.search
-    .filter((x) => x.label && /\b(film|movie)\b/i.test(x.description ?? '') && !/\b(series|franchise|character|soundtrack)\b/i.test(x.description ?? ''))
+  return Object.values(d.query?.pages ?? {})
+    .sort((a, b) => a.index - b.index)
+    .filter((p) => /\bfilm\b/i.test(p.description ?? '') && !/\b(score|soundtrack|series|franchise|character|festival|director|actor|actress)\b/i.test(p.description ?? ''))
     .slice(0, 8)
-    .map((x) => {
-      const desc = x.description ?? ''
-      const director = desc.match(/\bby ([^,;()]+?)(?:\s+and\s+[^,;()]+)?$/i)?.[1] ?? desc.match(/\bdirected by ([^,;()]+)/i)?.[1]
-      return { title: x.label!, creator: director?.trim(), year: desc.match(/\b(18|19|20)\d{2}\b/)?.[0], detail: desc }
+    .map((p) => {
+      const desc = p.description ?? ''
+      return {
+        title: p.title.replace(/\s*\((?:\d{4} )?(?:[\w-]+ )?film\)$/i, ''),
+        creator: desc.match(/\bby ([^,;()]+?)(?:\s+and\s+[^,;()]+)?$/i)?.[1]?.trim(),
+        year: desc.match(/\b(18|19|20)\d{2}\b/)?.[0] ?? p.title.match(/\(((?:18|19|20)\d{2})\b[^)]*film\)$/i)?.[1],
+        image: p.thumbnail?.source,
+        detail: desc,
+      }
     })
 }
 
@@ -56,6 +63,6 @@ const albums: Lookup = async (q, signal) => {
 
 export const lookups: Partial<Record<Kind, { source: string; search: Lookup }>> = {
   book: { source: 'Open Library', search: books },
-  movie: { source: 'Wikidata', search: movies },
+  movie: { source: 'Wikipedia', search: movies },
   album: { source: 'Apple Music', search: albums },
 }

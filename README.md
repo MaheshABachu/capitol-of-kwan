@@ -10,7 +10,7 @@ Live: https://capitol-of-kwan.vercel.app
 - Supabase (Postgres + Auth), with row-level security so each user only sees their own rows
 - Deployed on Vercel
 
-Title search when adding items uses free, keyless APIs: Open Library (books), Wikidata (films) and the iTunes Search API (albums).
+Title search when adding items uses free, keyless APIs: Open Library (books), Wikipedia (films) and the iTunes Search API (albums).
 
 ## Run locally
 
