@@ -1,10 +1,19 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { trackers } from '../data/trackers'
 import { signOut, useAuth } from '../lib/auth'
+import { useTheme, type ThemePref } from '../lib/theme'
 import Icon from './Icon'
+
+const NEXT: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
+const THEME_LABEL: Record<ThemePref, { icon: string; text: string }> = {
+  system: { icon: 'contrast', text: 'Theme: system' },
+  light: { icon: 'light_mode', text: 'Theme: light' },
+  dark: { icon: 'dark_mode', text: 'Theme: dark' },
+}
 
 export default function Layout() {
   const { session } = useAuth()
+  const [theme, setTheme] = useTheme()
   const ready = trackers.filter((t) => t.ready)
   const soon = trackers.filter((t) => !t.ready)
   const nav = ({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`
@@ -36,6 +45,9 @@ export default function Layout() {
         ))}
 
         <div className="sidebar-foot">
+          <button className="btn ghost sm theme-toggle" onClick={() => setTheme(NEXT[theme])} title="Switch theme: system, light, dark">
+            <Icon name={THEME_LABEL[theme].icon} size="sm" /> <span className="theme-text">{THEME_LABEL[theme].text}</span>
+          </button>
           {session ? (
             <div className="account">
               <span className="account-email" title={session.user.email}>{session.user.email}</span>

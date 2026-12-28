@@ -219,3 +219,10 @@
   background: var(--ink); color: #f4ecdc; padding: 12px 22px;
 }
 @media (max-width: 700px) { .landing { padding: 0 20px 32px; } }
+
+/* Dark theme: same layout, warm light ink on the dark page. */
+:root[data-theme='dark'] .landing {
+  --ink: #ece6da; --ink-soft: #b8af9f; --gold: #c9a24a; --gold-bright: #e2c06e;
+  --rule: rgba(236, 230, 218, 0.18); --paper-deep: #2e2a24;
+}
+:root[data-theme='dark'] .landing .cta a { color: #1a1714; }
