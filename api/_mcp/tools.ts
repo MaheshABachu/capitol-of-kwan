@@ -8,7 +8,7 @@ import { findCover, lookups } from '../../src/lib/lookup.js'
 
 const KINDS = ['book', 'movie', 'album', 'song'] as const
 const STATUSES = ['todo', 'active', 'done', 'dropped'] as const
-const SPORTS = ['swim', 'bike', 'run', 'lift', 'other'] as const
+const SPORTS = ['walk', 'run', 'bike', 'swim', 'lift', 'yoga', 'other'] as const
 type Kind = (typeof KINDS)[number]
 
 const LIST_NAME: Record<Kind, string> = { book: 'Books', movie: 'Movies', album: 'Albums', song: 'Guitar songs' }

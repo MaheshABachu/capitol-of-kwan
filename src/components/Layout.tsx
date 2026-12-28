@@ -1,6 +1,8 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { trackers } from '../data/trackers'
 import { signOut, useAuth } from '../lib/auth'
+import { useHidden } from '../lib/prefs'
 import { useTheme } from '../lib/theme'
 import Icon from './Icon'
 
@@ -8,7 +10,15 @@ export default function Layout() {
   const { session } = useAuth()
   const [theme, toggleTheme] = useTheme()
   const dark = theme === 'dark'
-  const ready = trackers.filter((t) => t.ready)
+  const { isShown } = useHidden()
+  const { pathname } = useLocation()
+  const navRef = useRef<HTMLElement>(null)
+  // On phones the nav is a sideways strip: keep the current page's tab in view.
+  useEffect(() => {
+    navRef.current?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest', inline: 'center' })
+    window.scrollTo(0, 0) // a new page starts at its top
+  }, [pathname])
+  const ready = trackers.filter((t) => t.ready && (!session || isShown(`tracker:${t.slug}`)))
   const soon = trackers.filter((t) => !t.ready)
   const nav = ({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`
 
@@ -22,6 +32,7 @@ export default function Layout() {
           </span>
         </NavLink>
 
+        <nav className="nav-list" ref={navRef} aria-label="Pages">
         <NavLink to="/" end className={nav}>
           <Icon name="space_dashboard" /> {session ? 'Overview' : 'Home'}
         </NavLink>
@@ -37,6 +48,12 @@ export default function Layout() {
             <Icon name={t.icon} /> {t.name} <span className="soon-tag">Soon</span>
           </NavLink>
         ))}
+        {session && (
+          <NavLink to="/settings" className={nav}>
+            <Icon name="tune" /> Settings
+          </NavLink>
+        )}
+        </nav>
 
         <div className="sidebar-foot">
           <button

@@ -17,7 +17,7 @@ const STATUSES: { id: TripStatus; label: string }[] = [
 
 export default function Trips() {
   const { trips, loading, error, clearError, add, update, remove } = useTrips()
-  const [countries, setCountries] = useSetting<string[]>('trips:countries', goalCountries)
+  const [countries, setCountries] = useSetting<string[]>('trips:countries', [])
   const [openId, setOpenId] = useState<string | null>(null)
   const [flashId, setFlashId] = useState<string | null>(null)
   const [seeding, setSeeding] = useState(false)
@@ -130,9 +130,9 @@ export default function Trips() {
           <option value="event">Event</option>
         </select>
         <span className="divider" />
-        <input className="input" type="date" aria-label={form.kind === 'trip' ? 'Leave' : 'Date'} value={form.startOn} onChange={(e) => setForm({ ...form, startOn: e.target.value })} />
+        <label className="inline-date"><span>{form.kind === 'trip' ? 'Leave' : 'Date'}</span><input className="input" type="date" value={form.startOn} onChange={(e) => setForm({ ...form, startOn: e.target.value })} /></label>
         {form.kind === 'trip' && (
-          <input className="input" type="date" aria-label="Return" min={form.startOn || undefined} value={form.endOn} onChange={(e) => setForm({ ...form, endOn: e.target.value })} />
+          <label className="inline-date"><span>Return</span><input className="input" type="date" min={form.startOn || undefined} value={form.endOn} onChange={(e) => setForm({ ...form, endOn: e.target.value })} /></label>
         )}
         <span className="divider" />
         <input className="input side" placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} aria-label="Country" />
@@ -151,6 +151,7 @@ export default function Trips() {
                 onClick={async () => {
                   setSeeding(true)
                   await add(tripSeed)
+                  if (!countries.length) setCountries(goalCountries)
                   setSeeding(false)
                 }}
               >
@@ -165,9 +166,10 @@ export default function Trips() {
 
         <aside className="card">
           <div className="card-head">
-            <h2 className="card-title"><Icon name="public" /> Adventure</h2>
-            <span className="card-link">{countriesHit}/{countries.length}</span>
+            <h2 className="card-title"><Icon name="public" /> Countries to see</h2>
+            {!!countries.length && <span className="card-link">{countriesHit}/{countries.length} visited</span>}
           </div>
+          {!countries.length && <p className="hint">Add places you want to get to. They tick off when a finished trip lists that country.</p>}
           <div className="country-list">
             {countries.map((c) => {
               const hit = visited.has(norm(c))
@@ -395,7 +397,7 @@ function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => vo
       </div>
       <div className="tl-axis">
         {months.map((m, i) => (
-          <span key={m.at} style={{ left: `${(m.at / total) * 100}%` }}>{m.label}{(i === 0 || m.label === 'Jan') && <small> {String(m.year).slice(2)}</small>}</span>
+          <span key={m.at} style={{ left: `${(m.at / total) * 100}%` }}>{m.label}{(i === 0 || m.label === 'Jan') && <small> ’{String(m.year).slice(2)}</small>}</span>
         ))}
       </div>
       <div className="tl-legend">

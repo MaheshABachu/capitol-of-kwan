@@ -8,6 +8,7 @@ import { useAuth } from '../lib/auth'
 import { useBibleReadings, useFastDays, useHabits, useListItems, useSetting, useTrips, type Item, type ItemStatus, type Kind } from '../lib/db'
 import { addDays, bibleProgress, currentFeast, currentRamadan, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
 import { RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, upcomingRaces, type Race } from '../lib/health'
+import { useHidden } from '../lib/prefs'
 import { dateRange, nextTrip } from '../lib/trips'
 import { daysUntil, todayISO } from '../lib/year'
 
@@ -19,6 +20,8 @@ export default function Dashboard() {
   const name = (session?.user.user_metadata?.display_name as string | undefined) ?? session?.user.email?.split('@')[0]
   const dayIdx = Math.floor(+now / 86_400_000)
   const scroll = scrolls[dayIdx % scrolls.length]
+  const { isShown } = useHidden()
+  const show = (slug: string) => isShown(`tracker:${slug}`)
 
   return (
     <div className="page">
@@ -27,20 +30,20 @@ export default function Dashboard() {
           <h1 className="dash-greet">{greet}{name ? `, ${name}` : ''}</h1>
           <p className="dash-date">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
         </div>
-        <div className="dash-scroll">
-          <b>Scroll {scroll.number} · today</b>
+        <div className="dash-scroll" title="A line from “The Scrolls” in The Greatest Salesman in the World, one a day">
+          <b>Today’s line · Scroll {scroll.number}</b>
           {scroll.text}
         </div>
       </header>
 
       <div className="dash-grid">
-        <HealthTile />
-        <FaithTile />
-        <ListTile kind="book" title="Books" icon="menu_book" to="/books" noun="books" mode="active" doneVerb="Finished" startVerb="Start reading" activeLabel="Reading" />
-        <ListTile kind="song" title="Guitar" icon="queue_music" to="/guitar" noun="songs" mode="active" doneVerb="Can play" startVerb="Start learning" activeLabel="Learning" />
-        <ListTile kind="movie" title="Movies" icon="movie" to="/movies" noun="films" mode="pick" doneVerb="Watched" />
-        <ListTile kind="album" title="Music" icon="album" to="/music" noun="albums" mode="pick" doneVerb="Listened" />
-        <TripsTile />
+        {show('health') && <HealthTile />}
+        {show('religious') && <FaithTile />}
+        {show('books') && <ListTile kind="book" title="Books" icon="menu_book" to="/books" noun="books" mode="active" doneVerb="Finished" startVerb="Start reading" activeLabel="Reading" />}
+        {show('guitar') && <ListTile kind="song" title="Guitar" icon="queue_music" to="/guitar" noun="songs" mode="active" doneVerb="Can play" startVerb="Start learning" activeLabel="Learning" />}
+        {show('movies') && <ListTile kind="movie" title="Movies" icon="movie" to="/movies" noun="films" mode="pick" doneVerb="Watched" />}
+        {show('music') && <ListTile kind="album" title="Music" icon="album" to="/music" noun="albums" mode="pick" doneVerb="Listened" />}
+        {show('trips') && <TripsTile />}
       </div>
     </div>
   )
@@ -214,6 +217,7 @@ function FaithTile() {
   const { days, set } = useFastDays()
   const { date: FEAST_DATE, key: feastKey } = currentFeast()
   const [feast] = useSetting<Feast>(feastKey, { attended: false })
+  const { isShown } = useHidden()
   const today = todayISO()
   const ramUntil = daysUntil(plan.start)
   const inRamadan = ramUntil <= 0 && ramUntil > -plan.days
@@ -237,10 +241,11 @@ function FaithTile() {
           <button className="btn sm primary" data-celebrate disabled={loading} onClick={() => mark(nextUnread(1), today)}>
             <Icon name="check" size="sm" /> Read
           </button>
-          <button className="btn sm" data-celebrate disabled={loading} onClick={() => mark(nextUnread(3), today)}>+3</button>
+          <button className="btn sm" data-celebrate disabled={loading} onClick={() => mark(nextUnread(3), today)} title="Mark the next 3 chapters read" aria-label="Mark the next 3 chapters read">+3</button>
         </div>
       )}
       <div>
+        {isShown('faith:ramadan') && (
         <div className="status-line">
           <span><Icon name="dark_mode" size="sm" /> Ramadan</span>
           {inRamadan ? (
@@ -254,10 +259,13 @@ function FaithTile() {
             <span className="muted">{ramUntil > 0 ? `in ${ramUntil} days` : `${fasted}/${plan.days} fasted`}</span>
           )}
         </div>
+        )}
+        {isShown('faith:guadalupe') && (
         <div className="status-line">
           <span><Icon name="local_florist" size="sm" /> Guadalupe</span>
           <span className="muted">{feast.attended ? '✓ Kept' : feastIn > 0 ? `in ${feastIn} days` : feastIn === 0 ? 'Today' : 'Passed'}</span>
         </div>
+        )}
       </div>
     </section>
   )

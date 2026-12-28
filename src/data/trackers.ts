@@ -17,5 +17,5 @@ export const trackers: Tracker[] = [
   { slug: 'guitar', name: 'Guitar', icon: 'queue_music', blurb: 'Songs to learn.', ready: true },
   { slug: 'trips', name: 'Trips', icon: 'flight_takeoff', blurb: 'Trips, events and countries to see.', ready: true },
   { slug: 'religious', name: 'Faith', icon: 'church', blurb: 'Bible, Ramadan, Guadalupe.', ready: true },
-  { slug: 'health', name: 'Health & Habits', icon: 'fitness_center', blurb: 'Daily habits, training, the triathlon, half, marathon and the show.', ready: true },
+  { slug: 'health', name: 'Health & Habits', icon: 'fitness_center', blurb: 'Daily habits, training and races.', ready: true },
 ]

@@ -22,13 +22,8 @@ export type Race = {
 export const HALF_MI = 13.1094
 export const FULL_MI = 26.2188
 
-// Starter races. The half and the marathon have no race picked yet.
-export const RACES_DEFAULT: Race[] = [
-  { id: 'tri', kind: 'tri', name: 'Latitude 29.2 Triathlon', date: '2027-05-02', done: false },
-  { id: 'half', kind: 'run', name: 'Half marathon', goal: '2:00:00', distanceMi: HALF_MI, done: false },
-  { id: 'full', kind: 'run', name: 'Marathon', goal: '4:30:00', distanceMi: FULL_MI, done: false },
-  { id: 'show', kind: 'show', name: 'San Jose Bodybuilding Show', date: '2027-12-04', done: false },
-]
+/** New accounts start with no races; add your own on the Health & Habits page. */
+export const RACES_DEFAULT: Race[] = []
 
 export const RACE_ICON: Record<RaceKind, string> = { tri: 'pool', run: 'directions_run', show: 'fitness_center' }
 
@@ -78,14 +73,20 @@ export function upcomingRaces(races: Race[]) {
 
 /* ---------------- Habits ---------------- */
 
+/** Ideas offered to a new account; people pick the ones they want. */
 export const STARTER_HABITS: { name: string; icon: string }[] = [
-  { name: 'Train', icon: 'fitness_center' },
-  { name: 'Read the Bible', icon: 'auto_stories' },
-  { name: 'Pray', icon: 'self_improvement' },
-  { name: 'Spanish', icon: 'translate' },
-  { name: 'Telugu', icon: 'translate' },
-  { name: 'Chess puzzles', icon: 'psychology' },
-  { name: 'Guitar practice', icon: 'queue_music' },
+  { name: 'Exercise', icon: 'fitness_center' },
+  { name: 'Walk', icon: 'directions_walk' },
+  { name: 'Read', icon: 'menu_book' },
+  { name: 'Drink water', icon: 'water_drop' },
+  { name: 'Sleep by 11', icon: 'bedtime' },
+  { name: 'Journal', icon: 'edit_note' },
+  { name: 'Stretch', icon: 'self_improvement' },
+  { name: 'Meditate or pray', icon: 'spa' },
+  { name: 'Practice an instrument', icon: 'music_note' },
+  { name: 'Learn a language', icon: 'translate' },
+  { name: 'Skincare', icon: 'face' },
+  { name: 'No phone in bed', icon: 'phonelink_off' },
 ]
 
 /** Days kept in a row, ending today, or yesterday if today isn't checked yet. */
@@ -123,13 +124,15 @@ export const lastNDays = (today: string, n: number) => Array.from({ length: n },
 
 /* ---------------- Training log ---------------- */
 
-export type Sport = 'swim' | 'bike' | 'run' | 'lift' | 'other'
+export type Sport = 'walk' | 'run' | 'bike' | 'swim' | 'lift' | 'yoga' | 'other'
 
 export const SPORTS: { id: Sport; label: string; icon: string; unit?: string }[] = [
-  { id: 'swim', label: 'Swim', icon: 'pool', unit: 'yd' },
-  { id: 'bike', label: 'Bike', icon: 'directions_bike', unit: 'mi' },
+  { id: 'walk', label: 'Walk', icon: 'directions_walk', unit: 'mi' },
   { id: 'run', label: 'Run', icon: 'directions_run', unit: 'mi' },
+  { id: 'bike', label: 'Bike', icon: 'directions_bike', unit: 'mi' },
+  { id: 'swim', label: 'Swim', icon: 'pool', unit: 'yd' },
   { id: 'lift', label: 'Lift', icon: 'fitness_center' },
+  { id: 'yoga', label: 'Yoga / stretch', icon: 'self_improvement' },
   { id: 'other', label: 'Other', icon: 'sports' },
 ]
 

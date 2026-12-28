@@ -17,5 +17,5 @@ export const tripSeed: Omit<Trip, 'id'>[] = [
   { kind: 'trip', title: 'Peru', country: 'Peru', status: 'idea' },
 ]
 
-// Countries to see someday (the Adventure list).
+// Sample countries for the starter plan (not shown to new accounts by default).
 export const goalCountries = ['Mexico', 'Guatemala', 'Colombia', 'Argentina', 'Peru']

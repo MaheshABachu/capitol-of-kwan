@@ -1,22 +1,36 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import DraftField from '../components/DraftField'
 import Icon from '../components/Icon'
 import { Metric, PageHeader, ProgressBar, Spark } from '../components/ui'
 import { booksFor, type BibleBook, type Canon } from '../data/bible'
 import { useBibleReadings, useFastDays, useSetting } from '../lib/db'
 import { addDays, currentFeast, currentRamadan, bibleProgress, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
+import { useHidden } from '../lib/prefs'
 import { daysUntil, formatDate, perMonth, todayISO } from '../lib/year'
 
 export default function Religious() {
+  const { isShown } = useHidden()
+  const ramadan = isShown('faith:ramadan')
+  const feast = isShown('faith:guadalupe')
   return (
     <div className="page">
-      <PageHeader icon="church" title="Faith" sub="Bible cover to cover · Ramadan · Feast of Our Lady of Guadalupe" />
+      <PageHeader
+        icon="church"
+        title="Faith"
+        sub={['Bible cover to cover', ramadan && 'Ramadan', feast && 'Feast of Our Lady of Guadalupe'].filter(Boolean).join(' · ')}
+      />
       <div className="stack">
         <Bible />
-        <div className="grid-2">
-          <Ramadan />
-          <Guadalupe />
-        </div>
+        {(ramadan || feast) && (
+          <div className={ramadan && feast ? 'grid-2' : ''}>
+            {ramadan && <Ramadan />}
+            {feast && <Guadalupe />}
+          </div>
+        )}
+        <p className="hint">
+          Ramadan and the Guadalupe feast can be shown or hidden in <Link className="linkish" to="/settings">Settings</Link>.
+        </p>
       </div>
     </div>
   )
@@ -77,7 +91,7 @@ function Bible() {
               <Icon name="check" size="sm" /> Read
             </button>
             {[3, 4].map((n) => (
-              <button key={n} className="btn sm" data-celebrate disabled={loading} onClick={() => mark(nextUnread(n), todayISO())}>+{n}</button>
+              <button key={n} className="btn sm" data-celebrate disabled={loading} onClick={() => mark(nextUnread(n), todayISO())} title={`Mark the next ${n} chapters read`} aria-label={`Mark the next ${n} chapters read`}>+{n}</button>
             ))}
           </>
         ) : (
@@ -112,8 +126,18 @@ function Bible() {
               <div className="chapters-head">
                 <span>{open.name}</span>
                 <span>
-                  <button className="btn ghost sm" onClick={() => toggleAll(open, true)}>Mark all</button>
-                  <button className="btn ghost sm" onClick={() => toggleAll(open, false)}>Clear</button>
+                  <button className="btn ghost sm" data-celebrate onClick={() => toggleAll(open, true)}>Mark all read</button>
+                  <button
+                    className="btn ghost sm danger"
+                    onClick={() => {
+                      const n = readIn(open)
+                      if (n > 3 && !confirm(`Clear all ${n} chapters you've marked read in ${open.name}?`)) return
+                      toggleAll(open, false)
+                    }}
+                    style={{ marginLeft: 12 }}
+                  >
+                    Clear…
+                  </button>
                   <button className="btn ghost sm icon" onClick={() => setOpenBook(null)} aria-label="Close"><Icon name="close" size="sm" /></button>
                 </span>
               </div>

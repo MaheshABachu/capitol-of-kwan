@@ -11,6 +11,7 @@ import Movies from './pages/Movies'
 import Music from './pages/Music'
 import OAuthConsent from './pages/OAuthConsent'
 import Religious from './pages/Religious'
+import Settings from './pages/Settings'
 import SignIn from './pages/SignIn'
 import TrackerPlaceholder from './pages/TrackerPlaceholder'
 import Trips from './pages/Trips'
@@ -41,7 +42,9 @@ export default function App() {
             <Route path="trips" element={guard(<Trips />)} />
             <Route path="religious" element={guard(<Religious />)} />
             <Route path="health" element={guard(<Health />)} />
+            <Route path="settings" element={guard(<Settings />)} />
             <Route path="habits" element={<Navigate to="/health" replace />} />
+            <Route path="faith" element={<Navigate to="/religious" replace />} />
             <Route path=":slug" element={<TrackerPlaceholder />} />
           </Route>
         </Routes>

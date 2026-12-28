@@ -1,54 +1,62 @@
-// Light / dark theme: one switch. The choice is per device (localStorage), so it applies
-// before sign-in; until someone flips it, the OS setting decides. index.html runs the same
-// resolve step inline so the first paint is already in the right theme.
+// Light / dark theme and text size: per device (localStorage), so they apply before sign-in.
+// Until the theme is flipped, the OS setting decides. index.html runs the same resolve step
+// inline so the first paint is already right. One shared store keeps every switch in sync.
+import { useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { useCallback, useEffect, useState } from 'react'
 
 export type Theme = 'light' | 'dark'
-const KEY = 'theme'
+export type TextSize = 'normal' | 'large'
 
-function initial(): Theme {
-  const v = localStorage.getItem(KEY)
-  if (v === 'light' || v === 'dark') return v
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+const listeners = new Set<() => void>()
+const subscribe = (fn: () => void) => {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
 }
+const emit = () => listeners.forEach((fn) => fn())
 
-const apply = (t: Theme) => {
+const getTheme = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+const getSize = (): TextSize => (document.documentElement.dataset.text === 'large' ? 'large' : 'normal')
+
+function setTheme(t: Theme) {
   document.documentElement.dataset.theme = t
+  localStorage.setItem('theme', t)
+  emit()
 }
 
 type VT = { startViewTransition?: (cb: () => void) => { ready: Promise<void> } }
 
+/** Flip the theme. From `origin` (the switch), the new theme spreads out in a circle. */
+export function toggleTheme(origin?: { x: number; y: number }) {
+  const next: Theme = getTheme() === 'dark' ? 'light' : 'dark'
+  const doc = document as Document & VT
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (!doc.startViewTransition || reduce || !origin) return setTheme(next)
+  const r = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y))
+  const vt = doc.startViewTransition(() => flushSync(() => setTheme(next)))
+  vt.ready.then(() => {
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${r}px at ${origin.x}px ${origin.y}px)`] },
+      { duration: 520, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+    )
+  })
+}
+
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(initial)
+  return [useSyncExternalStore(subscribe, getTheme), toggleTheme] as const
+}
 
-  useEffect(() => apply(theme), [theme])
-
-  /** Flip the theme. From `origin` (the switch), the new theme spreads out in a circle. */
-  const toggle = useCallback(
-    (origin?: { x: number; y: number }) => {
-      const next: Theme = theme === 'dark' ? 'light' : 'dark'
-      localStorage.setItem(KEY, next)
-      const doc = document as Document & VT
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (!doc.startViewTransition || reduce || !origin) {
-        setTheme(next)
-        return
-      }
-      const r = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y))
-      const vt = doc.startViewTransition(() => {
-        flushSync(() => setTheme(next))
-        apply(next)
-      })
-      vt.ready.then(() => {
-        document.documentElement.animate(
-          { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${r}px at ${origin.x}px ${origin.y}px)`] },
-          { duration: 520, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
-        )
-      })
-    },
-    [theme],
-  )
-
-  return [theme, toggle] as const
+/** Bigger text everywhere (scales the root font size). */
+export function useTextSize() {
+  const size = useSyncExternalStore(subscribe, getSize)
+  const set = (s: TextSize) => {
+    if (s === 'large') {
+      document.documentElement.dataset.text = 'large'
+      localStorage.setItem('text-size', 'large')
+    } else {
+      delete document.documentElement.dataset.text
+      localStorage.removeItem('text-size')
+    }
+    emit()
+  }
+  return [size, set] as const
 }

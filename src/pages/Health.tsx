@@ -30,7 +30,7 @@ export default function Health() {
       <PageHeader
         icon="fitness_center"
         title="Health & Habits"
-        sub="Scroll #1: I will form good habits and become their slave."
+        sub="Daily habits, training and the races you're working toward."
       />
       <div className="stack">
         <Habits />
@@ -53,6 +53,7 @@ function Habits() {
   const { habits, checks, loading, error, add, update, remove, toggle } = useHabits()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
+  const [picked, setPicked] = useState<string[]>([])
   const today = todayISO()
   const week = lastNDays(today, 7)
   const live = habits.filter((h) => !h.archived)
@@ -65,6 +66,20 @@ function Habits() {
   }
   const allChecks = live.flatMap((h) => [...(checks[h.id] ?? [])])
   const bestNow = live.reduce((m, h) => Math.max(m, currentStreak(checks[h.id] ?? new Set(), today)), 0)
+
+  const addForm = (
+    <form
+              className="mini-add"
+              style={{ marginTop: 10 }}
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (draft.trim()) add([{ name: draft.trim() }])
+                setDraft('')
+              }}
+            >
+              <input className="input" placeholder="+ Add a habit" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Add a habit" />
+            </form>
+  )
 
   const move = (h: Habit, dir: -1 | 1) => {
     const i = live.indexOf(h)
@@ -87,13 +102,22 @@ function Habits() {
       {error && <div className="alert">Couldn’t save: {error}</div>}
 
       {!loading && !habits.length ? (
-        <div className="hero-action">
-          <div className="what">
-            <span>No habits yet</span>
-            <b>Start with a few good ones</b>
-            <span>{STARTER_HABITS.map((h) => h.name).join(' · ')}</span>
+        <div className="starter-pick">
+          <p className="hint">Pick a few to start with, or type your own below.</p>
+          <div className="chip-row">
+            {STARTER_HABITS.map((h) => {
+              const on = picked.includes(h.name)
+              return (
+                <button key={h.name} className={`btn sm ${on ? 'good' : ''}`} aria-pressed={on} onClick={() => setPicked(on ? picked.filter((p) => p !== h.name) : [...picked, h.name])}>
+                  {on ? '✓' : <Icon name={h.icon} size="sm" />} {h.name}
+                </button>
+              )
+            })}
           </div>
-          <button className="btn sm accent" onClick={() => add(STARTER_HABITS)}>Add these</button>
+          <button className="btn accent" disabled={!picked.length} onClick={() => add(STARTER_HABITS.filter((h) => picked.includes(h.name)))}>
+            {picked.length ? `Add ${picked.length} habit${picked.length > 1 ? 's' : ''}` : 'Pick some above'}
+          </button>
+          {addForm}
         </div>
       ) : (
         <>
@@ -103,7 +127,7 @@ function Habits() {
               <span className="metric-value">{keptToday}<small> / {live.length}</small></span>
               <ProgressBar value={keptToday} max={live.length} label="Habits kept today" />
             </div>
-            <Metric label="Longest live streak" value={<>{bestNow}<small> days</small></>} />
+            <Metric label="Longest live streak" value={<>{bestNow}<small> {bestNow === 1 ? 'day' : 'days'}</small></>} />
             <Metric label={`Perfect days`} value={perfect.size} note="Every habit kept" />
             <span className="spacer" />
             <Spark counts={perMonth(allChecks)} unit="check-ins" label="Habit check-ins per month, last 12 months" />
@@ -124,19 +148,19 @@ function Habits() {
               const days = checks[h.id] ?? new Set<string>()
               const streak = currentStreak(days, today)
               return (
-                <div key={h.id} className={`habit-row ${days.has(today) ? 'kept' : ''}`} role="row">
+                <div key={h.id} className={`habit-row ${days.has(today) ? 'kept' : ''} ${editing ? 'editing' : ''}`} role="row">
                   {editing ? (
                     <span className="habit-edit" role="cell">
                       <DraftField value={h.name} onSave={(name) => name && update(h.id, { name })} />
                       <button className="btn ghost sm icon" disabled={i === 0} onClick={() => move(h, -1)} aria-label={`Move ${h.name} up`}><Icon name="arrow_upward" size="sm" /></button>
                       <button className="btn ghost sm icon" disabled={i === live.length - 1} onClick={() => move(h, 1)} aria-label={`Move ${h.name} down`}><Icon name="arrow_downward" size="sm" /></button>
-                      <button className="btn ghost sm icon" onClick={() => update(h.id, { archived: true })} aria-label={`Pause ${h.name}`} title="Pause (keeps history)"><Icon name="pause" size="sm" /></button>
+                      <button className="btn ghost sm icon" onClick={() => update(h.id, { archived: true })} aria-label={`Pause ${h.name}`} title="Pause (keeps history)"><Icon name="pause" size="sm" /> <span className="btn-text">Pause</span></button>
                       <button
                         className="btn ghost sm icon danger"
                         onClick={() => confirm(`Delete “${h.name}” and all ${days.size} check-ins?`) && remove(h.id)}
                         aria-label={`Delete ${h.name}`}
                       >
-                        <Icon name="delete" size="sm" />
+                        <Icon name="delete" size="sm" /> <span className="btn-text">Delete</span>
                       </button>
                     </span>
                   ) : (
@@ -146,6 +170,7 @@ function Habits() {
                       <span className="nm">{h.name}</span>
                     </button>
                   )}
+                  {!editing && (
                   <span className="habit-days" role="cell">
                     {week.map((d) => (
                       <button
@@ -156,30 +181,25 @@ function Habits() {
                         title={formatDate(d)}
                         onClick={() => toggle(h.id, d)}
                       >
-                        {days.has(d) ? '✓' : ''}
+                        {days.has(d) ? '✓' : <span className="wd" aria-hidden>{weekday(d).slice(0, 1)}</span>}
                       </button>
                     ))}
                   </span>
-                  <span className="num" role="cell" title={`Best: ${bestStreak(days)} days`}>
+                  )}
+                  {!editing && (
+                  <>
+                  <span className="num streak" role="cell" title={`Best: ${bestStreak(days)} days`}>
                     {streak ? <><Icon name="local_fire_department" size="sm" /> {streak}</> : <span className="muted">0</span>}
                   </span>
                   <span className="num" role="cell">{Math.round(keptRate(days, today) * 100)}%</span>
+                  </>
+                  )}
                 </div>
               )
             })}
           </div>
 
-          <form
-            className="mini-add"
-            style={{ marginTop: 10 }}
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (draft.trim()) add([{ name: draft.trim() }])
-              setDraft('')
-            }}
-          >
-            <input className="input" placeholder="+ Add a habit" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Add a habit" />
-          </form>
+          {addForm}
 
           {editing && !!archived.length && (
             <div style={{ marginTop: 12 }}>
@@ -205,7 +225,12 @@ function Habits() {
 function Races() {
   const [races, setRaces] = useSetting<Race[]>('health:races', RACES_DEFAULT)
   const patch = (id: string, p: Partial<Race>) => setRaces(races.map((r) => (r.id === id ? { ...r, ...p } : r)))
-  const sorted = [...races].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'))
+  // Sorted by date when the page opens, then kept in place so a card doesn't jump while it's being edited.
+  const [order, setOrder] = useState<string[] | null>(null)
+  const byDate = [...races].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'))
+  if (order === null && races.length) setOrder(byDate.map((r) => r.id))
+  const rank = (id: string) => { const i = order?.indexOf(id) ?? -1; return i === -1 ? Infinity : i }
+  const sorted = order ? [...races].sort((a, b) => rank(a.id) - rank(b.id)) : byDate
   const done = races.filter((r) => r.done).length
 
   const addRace = () =>
@@ -214,15 +239,16 @@ function Races() {
   return (
     <section className="card">
       <div className="card-head">
-        <h2 className="card-title"><Icon name="emoji_events" /> Races & the show</h2>
+        <h2 className="card-title"><Icon name="emoji_events" /> Races & events</h2>
         <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <span className="pace-badge neutral">{done} / {races.length} done</span>
-          <button className="btn ghost sm" onClick={addRace}><Icon name="add" size="sm" /> Race</button>
+          {!!races.length && <span className="pace-badge neutral">{done} / {races.length} done</span>}
+          <button className="btn ghost sm" onClick={addRace}><Icon name="add" size="sm" /> Add a race</button>
         </span>
       </div>
+      {!races.length && <p className="hint">No races yet. Add a 5K, a triathlon, a competition: anything with a date to train for, and see the countdown here.</p>}
       <div className="race-grid">
         {sorted.map((r) => (
-          <RaceCard key={r.id} race={r} onChange={(p) => patch(r.id, p)} onRemove={RACES_DEFAULT.some((d) => d.id === r.id) ? undefined : () => setRaces(races.filter((x) => x.id !== r.id))} />
+          <RaceCard key={r.id} race={r} onChange={(p) => patch(r.id, p)} onRemove={() => setRaces(races.filter((x) => x.id !== r.id))} />
         ))}
       </div>
     </section>
@@ -389,9 +415,9 @@ function Training() {
         </form>
 
         <div className="summary" style={{ marginTop: 14 }}>
-          <Metric label="This week" value={<>{thisWeek.length}<small> sessions</small></>} note={formatMinutes(mins(thisWeek))} />
-          <Metric label="Last week" value={<>{lastWeek.length}<small> sessions</small></>} note={formatMinutes(mins(lastWeek))} />
-          <Metric label="Last 12 months" value={<>{yearCount}<small> sessions</small></>} />
+          <Metric label="This week" value={<>{thisWeek.length}<small> {thisWeek.length === 1 ? 'session' : 'sessions'}</small></>} note={formatMinutes(mins(thisWeek))} />
+          <Metric label="Last week" value={<>{lastWeek.length}<small> {lastWeek.length === 1 ? 'session' : 'sessions'}</small></>} note={formatMinutes(mins(lastWeek))} />
+          <Metric label="Last 12 months" value={<>{yearCount}<small> {yearCount === 1 ? 'session' : 'sessions'}</small></>} />
           <span className="spacer" />
           <Spark counts={perMonth(workouts.map((w) => w.day))} unit="sessions" label="Training sessions per month, last 12 months" />
         </div>
@@ -415,7 +441,7 @@ function Training() {
         {loading ? (
           <p className="hint">Loading…</p>
         ) : !workouts.length ? (
-          <p className="hint">Nothing logged yet. Swim, bike, run and lift sessions show up here.</p>
+          <p className="hint">Nothing logged yet. Walks, runs, rides, swims, gym and yoga sessions show up here.</p>
         ) : (
           <ul className="mini-list">
             {workouts.slice(0, 12).map((w) => {
