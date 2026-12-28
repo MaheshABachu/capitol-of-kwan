@@ -15,6 +15,13 @@ export default function Home() {
         <p className="motto">
           The Whole Package: Love, Respect, Community, and the Dollars that go with it
         </p>
+        <p className="pitch">
+          One calm place to keep track of the books you read, films you watch, albums you love, songs you’re learning, daily habits, workouts and trips.
+        </p>
+        <div className="hero-cta">
+          <Link to="/signin?mode=signup" className="cta-primary">Create a free account</Link>
+          <Link to="/signin" className="cta-secondary">Sign in</Link>
+        </div>
       </section>
 
       <section className="section">

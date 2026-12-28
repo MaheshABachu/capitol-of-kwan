@@ -1,14 +1,25 @@
 import { useState } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
 
 type Mode = 'signin' | 'signup' | 'link'
 
+/** Plain-language versions of the sign-in errors people actually hit. */
+function friendly(msg: string) {
+  if (/invalid login credentials/i.test(msg)) return 'That email and password don’t match. Check them and try again, or use “Email me a sign-in link” below.'
+  if (/email not confirmed/i.test(msg)) return 'Please confirm your email first: open the link we sent you, then sign in.'
+  if (/already registered/i.test(msg)) return 'There’s already an account with that email. Sign in instead.'
+  if (/rate limit|too many/i.test(msg)) return 'Too many tries in a short time. Wait a minute and try again.'
+  return msg
+}
+
 export default function SignIn() {
   const { session } = useAuth()
   const { pathname } = useLocation()
-  const [mode, setMode] = useState<Mode>('signin')
+  const [params] = useSearchParams()
+  const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin')
+  const [showPw, setShowPw] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,7 +41,7 @@ export default function SignIn() {
       ;({ error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect } }))
       if (!error) setMessage({ kind: 'ok', text: 'Sign-in link sent. Open it on this device.' })
     }
-    if (error) setMessage({ kind: 'err', text: error.message })
+    if (error) setMessage({ kind: 'err', text: friendly(error.message) })
     setBusy(false)
   }
 
@@ -51,15 +62,20 @@ export default function SignIn() {
         {mode !== 'link' && (
           <label className="field">
             <span>Password</span>
+            <span className="pw-wrap">
             <input
               className="input"
-              type="password"
+              type={showPw ? 'text' : 'password'}
               required
               minLength={8}
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
+            <button type="button" className="btn ghost sm" onClick={() => setShowPw(!showPw)} aria-pressed={showPw}>
+              {showPw ? 'Hide' : 'Show'}
+            </button>
+            </span>
           </label>
         )}
         <button className="btn primary" type="submit" disabled={busy}>
