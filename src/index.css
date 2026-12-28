@@ -558,6 +558,12 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .signin h1 { font-size: 1.3rem; font-weight: 650; margin: 0 0 4px; }
 .signin-form { display: grid; gap: 12px; margin-top: 18px; }
 .signin-form .btn { height: 38px; }
+.consent { display: grid; gap: 10px; }
+.consent p { margin: 0; }
+.consent-logo { border-radius: 10px; }
+.consent-list { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.92rem; }
+.consent-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.consent-actions .btn { height: 38px; min-width: 96px; justify-content: center; }
 .form-msg { margin: 0; font-size: 0.86rem; }
 .form-msg.ok { color: var(--good); }
 .form-msg.err { color: var(--bad); }

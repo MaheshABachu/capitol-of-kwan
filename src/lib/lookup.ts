@@ -1,13 +1,16 @@
 // Title search for the quick-add boxes. Free, keyless APIs that allow browser requests:
 // Open Library (books), Wikipedia (films), Apple iTunes Search (albums).
-import type { Kind } from './db'
+// Same as Kind in db.ts; kept local so the server (api/) can import this file without the browser client.
+type Kind = 'book' | 'movie' | 'album' | 'song'
 
 export type Suggestion = { title: string; creator?: string; year?: string; image?: string; detail?: string }
 
 type Lookup = (q: string, signal: AbortSignal) => Promise<Suggestion[]>
 
 const getJSON = async <T,>(url: string, signal: AbortSignal): Promise<T> => {
-  const res = await fetch(url, { signal })
+  // On the server (the MCP endpoint), identify ourselves as Wikimedia's API etiquette asks.
+  const headers = typeof window === 'undefined' ? { 'User-Agent': 'CapitolOfKwan/1.0 (+https://capitol-of-kwan.vercel.app)' } : undefined
+  const res = await fetch(url, { signal, headers })
   if (!res.ok) throw new Error(`Search failed (${res.status})`)
   return res.json() as Promise<T>
 }

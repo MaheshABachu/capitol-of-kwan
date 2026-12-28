@@ -9,6 +9,7 @@ import Health from './pages/Health'
 import Home from './pages/Home'
 import Movies from './pages/Movies'
 import Music from './pages/Music'
+import OAuthConsent from './pages/OAuthConsent'
 import Religious from './pages/Religious'
 import SignIn from './pages/SignIn'
 import TrackerPlaceholder from './pages/TrackerPlaceholder'
@@ -32,6 +33,7 @@ export default function App() {
             <Route index element={<Root />} />
             <Route path="principles" element={<Navigate to="/" replace />} />
             <Route path="signin" element={<SignIn />} />
+            <Route path="oauth/consent" element={guard(<OAuthConsent />)} />
             <Route path="books" element={guard(<Books />)} />
             <Route path="movies" element={guard(<Movies />)} />
             <Route path="music" element={guard(<Music />)} />
