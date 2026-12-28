@@ -1,19 +1,13 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { trackers } from '../data/trackers'
 import { signOut, useAuth } from '../lib/auth'
-import { useTheme, type ThemePref } from '../lib/theme'
+import { useTheme } from '../lib/theme'
 import Icon from './Icon'
-
-const NEXT: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
-const THEME_LABEL: Record<ThemePref, { icon: string; text: string }> = {
-  system: { icon: 'contrast', text: 'Theme: system' },
-  light: { icon: 'light_mode', text: 'Theme: light' },
-  dark: { icon: 'dark_mode', text: 'Theme: dark' },
-}
 
 export default function Layout() {
   const { session } = useAuth()
-  const [theme, setTheme] = useTheme()
+  const [theme, toggleTheme] = useTheme()
+  const dark = theme === 'dark'
   const ready = trackers.filter((t) => t.ready)
   const soon = trackers.filter((t) => !t.ready)
   const nav = ({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`
@@ -45,8 +39,23 @@ export default function Layout() {
         ))}
 
         <div className="sidebar-foot">
-          <button className="btn ghost sm theme-toggle" onClick={() => setTheme(NEXT[theme])} title="Switch theme: system, light, dark">
-            <Icon name={THEME_LABEL[theme].icon} size="sm" /> <span className="theme-text">{THEME_LABEL[theme].text}</span>
+          <button
+            className="theme-switch"
+            role="switch"
+            aria-checked={dark}
+            aria-label="Dark mode"
+            title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              toggleTheme({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+            }}
+          >
+            <span className="theme-switch-label">Dark mode</span>
+            <span className="theme-switch-track" aria-hidden>
+              <span className="theme-switch-thumb">
+                <Icon name={dark ? 'dark_mode' : 'light_mode'} size="sm" />
+              </span>
+            </span>
           </button>
           {session ? (
             <div className="account">
