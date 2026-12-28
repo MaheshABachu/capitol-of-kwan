@@ -405,6 +405,29 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
   padding: 10px 14px 14px 50px; background: var(--surface-2); border-top: 1px solid var(--border);
 }
 .row-detail .star:not(.on) { color: var(--border-strong); }
+/* Opening a row's details: the panel unfolds and its fields arrive one after another. */
+.row-detail { animation: detail-open 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: top; }
+.row-detail > * { animation: detail-field 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.row-detail > :nth-child(2) { animation-delay: 0.03s; }
+.row-detail > :nth-child(3) { animation-delay: 0.06s; }
+.row-detail > :nth-child(4) { animation-delay: 0.09s; }
+.row-detail > :nth-child(5) { animation-delay: 0.12s; }
+.row-detail > :nth-child(6) { animation-delay: 0.15s; }
+.row-detail > :nth-child(n + 7) { animation-delay: 0.18s; }
+.cover-detail { animation: detail-open 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); transform-origin: top; }
+.row.open { box-shadow: inset 3px 0 0 var(--accent); }
+.row-more .icon { transition: transform 0.2s ease; }
+@keyframes detail-open {
+  from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(-4px); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); transform: none; }
+}
+@keyframes detail-field {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-detail, .row-detail > *, .cover-detail { animation: none; }
+}
 .row-detail .actions { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
 .list-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 2px 0; color: var(--text-3); font-size: 0.8rem; }
 

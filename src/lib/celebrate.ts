@@ -2,12 +2,13 @@
 // One delegated listener covers every completion control in the app. It runs in the
 // capture phase, before React updates, so it can tell "marking done" from "undoing".
 
-const SELECTOR = '.check, .habit-day, .habit-name, .cell, .fast-day, input[type="checkbox"], [data-celebrate]'
+const SELECTOR = '.check, .habit-day, .habit-name, .cell, .fast-day, .star, input[type="checkbox"], [data-celebrate]'
 const COLORS = ['var(--good)', 'var(--accent)', 'var(--accent-ink)', 'var(--good)']
 
 /** Whether the control is already in its done state (so this click undoes it). */
 function isOn(el: Element) {
   if (el instanceof HTMLInputElement) return el.checked
+  if (el.classList.contains('star')) return el.getAttribute('aria-checked') === 'true'
   return el.classList.contains('on') || el.classList.contains('fasted') || el.classList.contains('missed') || el.getAttribute('aria-pressed') === 'true'
 }
 
@@ -48,6 +49,15 @@ export function installCelebrate() {
       // A click on a <label> also fires one on its checkbox; react to the checkbox's only.
       if (el.tagName === 'LABEL') return
       if (!isOn(el)) celebrate(el)
+    },
+    true,
+  )
+  // Status dropdowns: choosing "done" celebrates too.
+  window.addEventListener(
+    'change',
+    (e) => {
+      const el = e.target
+      if (el instanceof HTMLSelectElement && el.value === 'done') celebrate(el)
     },
     true,
   )
