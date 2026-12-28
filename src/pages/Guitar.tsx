@@ -19,7 +19,7 @@ export default function Guitar() {
         ],
         doneVerb: 'Learned',
         seed: songSeed,
-        seedLabel: 'Load the guitar list',
+        seedLabel: 'Songs to learn: ideas',
         linkLabel: 'Lesson',
         allowRandomPick: true,
       }}

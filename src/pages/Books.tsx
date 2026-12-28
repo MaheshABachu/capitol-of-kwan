@@ -19,7 +19,7 @@ export default function Books() {
         ],
         doneVerb: 'Finished',
         seed: bookSeed,
-        seedLabel: 'Load the starter reading list',
+        seedLabel: 'Reading ideas',
         review: { site: 'Goodreads', url: (t, c) => `https://www.goodreads.com/search?q=${encodeURIComponent([t, c].filter(Boolean).join(' '))}` },
       }}
     />

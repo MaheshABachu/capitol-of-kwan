@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { ProgressBar } from '../components/ui'
 import { booksFor, type Canon } from '../data/bible'
-import { scrolls } from '../data/principles'
 import { useAuth } from '../lib/auth'
 import { useBibleReadings, useFastDays, useHabits, useListItems, useSetting, useTrips, type Item, type ItemStatus, type Kind } from '../lib/db'
 import { addDays, bibleProgress, currentFeast, currentRamadan, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
 import { RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, upcomingRaces, type Race } from '../lib/health'
-import { useHidden } from '../lib/prefs'
-import { dateRange, nextTrip } from '../lib/trips'
+import { useCustomLists, useHidden } from '../lib/prefs'
+import { showToast } from '../lib/toast'
+import { PRINCIPLES_DEFAULT, lineForToday, type Principles } from '../lib/principles'
+import { dateRange, eventType, nextTrip } from '../lib/trips'
 import { daysUntil, todayISO } from '../lib/year'
 
 export default function Dashboard() {
@@ -18,10 +19,11 @@ export default function Dashboard() {
   const hour = now.getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const name = (session?.user.user_metadata?.display_name as string | undefined) ?? session?.user.email?.split('@')[0]
-  const dayIdx = Math.floor(+now / 86_400_000)
-  const scroll = scrolls[dayIdx % scrolls.length]
-  const { isShown } = useHidden()
-  const show = (slug: string) => isShown(`tracker:${slug}`)
+  const { isShown, loading } = useHidden()
+  const { lists } = useCustomLists()
+  const show = (slug: string) => !loading && isShown(`tracker:${slug}`)
+  const [principles] = useSetting<Principles>('principles', PRINCIPLES_DEFAULT)
+  const line = show('principles') ? lineForToday(principles.lines) : undefined
 
   return (
     <div className="page">
@@ -30,10 +32,12 @@ export default function Dashboard() {
           <h1 className="dash-greet">{greet}{name ? `, ${name}` : ''}</h1>
           <p className="dash-date">{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
         </div>
-        <div className="dash-scroll" title="A line from “The Scrolls” in The Greatest Salesman in the World, one a day">
-          <b>Today’s line · Scroll {scroll.number}</b>
-          {scroll.text}
-        </div>
+        {line && (
+          <Link to="/principles" className="dash-scroll" title="One of your principles, a different one each day">
+            <b>Today’s line · {line.number} of {principles.lines.length}</b>
+            {line.text}
+          </Link>
+        )}
       </header>
 
       <div className="dash-grid">
@@ -43,7 +47,17 @@ export default function Dashboard() {
         {show('guitar') && <ListTile kind="song" title="Guitar" icon="queue_music" to="/guitar" noun="songs" mode="active" doneVerb="Can play" startVerb="Start learning" activeLabel="Learning" />}
         {show('movies') && <ListTile kind="movie" title="Movies" icon="movie" to="/movies" noun="films" mode="pick" doneVerb="Watched" />}
         {show('music') && <ListTile kind="album" title="Music" icon="album" to="/music" noun="albums" mode="pick" doneVerb="Listened" />}
-        {show('trips') && <TripsTile />}
+        {show('events') && <EventsTile />}
+        {lists.map((l) => (
+          <ListTile key={l.id} kind={l.id} title={l.name} icon={l.icon} to={`/list/${l.id}`} noun={l.noun.many} mode={l.style === 'progress' ? 'active' : 'pick'} doneVerb="Done" startVerb="Start" activeLabel="Doing" />
+        ))}
+        {!loading && (
+          <Link to="/add" className="card tile add-tile">
+            <Icon name="add_circle" />
+            <b>Add a section</b>
+            <span>Guitar, events, faith, health and habits, principles, or a list of your own.</span>
+          </Link>
+        )}
       </div>
     </div>
   )
@@ -73,6 +87,7 @@ function ListTile({
   activeLabel?: string
 }) {
   const { items, loading, update, add } = useListItems(kind)
+  const navigate = useNavigate()
   const [offset, setOffset] = useState(0)
   const [draft, setDraft] = useState('')
 
@@ -144,7 +159,10 @@ function ListTile({
         className="mini-add"
         onSubmit={(e) => {
           e.preventDefault()
-          if (draft.trim()) add([{ title: draft.trim() }])
+          if (draft.trim()) {
+            add([{ title: draft.trim() }])
+            showToast({ text: `Added “${draft.trim()}” to ${title}`, actions: [{ label: 'Open', run: () => navigate(to) }] })
+          }
           setDraft('')
         }}
       >
@@ -271,26 +289,26 @@ function FaithTile() {
   )
 }
 
-/* ---------------- Trips tile ---------------- */
+/* ---------------- Events tile ---------------- */
 
-function TripsTile() {
+function EventsTile() {
   const { trips, loading } = useTrips()
   const today = todayISO()
   const upcoming = nextTrip(trips, today)
   const next = upcoming[0]
   const nextIn = next?.startOn ? daysUntil(next.startOn) : null
-  const doneTrips = trips.filter((t) => t.kind === 'trip' && t.status === 'done').length
+  const doneCount = trips.filter((t) => t.status === 'done').length
 
   return (
     <section className="card tile">
       <div className="card-head">
-        <h2 className="card-title"><Icon name="flight_takeoff" /> Trips</h2>
-        <Link to="/trips" className="card-link">Open →</Link>
+        <h2 className="card-title"><Icon name="event" /> Events</h2>
+        <Link to="/events" className="card-link">Open →</Link>
       </div>
       {loading ? (
         <p className="hint">Loading…</p>
       ) : !trips.length ? (
-        <p className="hint">No trips yet. <Link to="/trips" className="linkish">Load the starter plan</Link></p>
+        <p className="hint">Nothing coming up. <Link to="/events" className="linkish">Add a concert, game or trip</Link></p>
       ) : (
         <>
           <div className="tile-top">
@@ -299,15 +317,14 @@ function TripsTile() {
             ) : (
               <span className="big"><small>Nothing scheduled</small></span>
             )}
-            <span className="pace-badge neutral">{doneTrips} taken</span>
+            <span className="pace-badge neutral">{doneCount} done</span>
           </div>
           <ul className="mini-list">
             {upcoming.slice(0, 4).map((t) => (
               <li key={t.id} className="mini-row">
                 <span className="mini-date">{dateRange(t)}</span>
                 <span className="mini-title">
-                  {t.kind === 'event' && <span className="ev-dot">◆</span>}
-                  {t.title}
+                  <Icon name={eventType(t.kind).icon} size="sm" /> {t.title}
                 </span>
                 {t.status === 'booked' && <span className="pace-badge good">Booked</span>}
               </li>

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { PageHeader } from '../components/ui'
 import { trackers } from '../data/trackers'
@@ -25,7 +26,7 @@ export default function Settings() {
 
   return (
     <div className="page">
-      <PageHeader icon="tune" title="Settings" sub="Choose what you see. Hidden trackers keep their data and come back when you turn them on." />
+      <PageHeader icon="tune" title="Settings" sub="Choose what you see. A section you turn off keeps its data and comes back when you turn it on." />
 
       <section className="card settings-card">
         <h2 className="card-title">Look</h2>
@@ -34,12 +35,13 @@ export default function Settings() {
       </section>
 
       <section className="card settings-card">
-        <h2 className="card-title">Trackers</h2>
+        <h2 className="card-title">Sections</h2>
         {trackers
           .filter((t) => t.ready)
           .map((t) => (
             <Toggle key={t.slug} icon={t.icon} label={t.name} hint={t.blurb} on={isShown(`tracker:${t.slug}`)} onChange={(on) => setShown(`tracker:${t.slug}`, on)} />
           ))}
+        <Link to="/add" className="btn sm" style={{ marginTop: 10 }}><Icon name="add_circle" size="sm" /> Make your own list</Link>
       </section>
 
       <section className="card settings-card">

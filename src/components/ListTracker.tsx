@@ -1,8 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useListItems, useSetting, type Item, type ItemStatus, type Kind } from '../lib/db'
 import { findCover, findMovieCoversBatch, lookups, type Suggestion } from '../lib/lookup'
+import { showToast } from '../lib/toast'
 import { formatShortDate, inLast12Months, perMonth, todayISO } from '../lib/year'
 import DraftField from './DraftField'
+import DatePicker from './DatePicker'
 import Icon from './Icon'
 import { Metric, PageHeader, Spark, Stars, isTypingTarget } from './ui'
 
@@ -17,8 +19,9 @@ export type ListConfig = {
   creatorLabel: string // "Author" / "Director" / "Artist"
   statuses: Status[] // first = backlog; must include 'done'; may include 'active'
   doneVerb: string // "Finished" / "Watched"
+  /** Ideas to pick from; empty for a list someone made. */
   seed: { title: string; creator?: string; link?: string }[]
-  seedLabel: string
+  seedLabel: string // e.g. "Starter reading list"
   linkLabel?: string // enables a link field (e.g. lesson video)
   review?: { site: string; url: (title: string, creator?: string) => string } // search link on a review site
   allowRandomPick?: boolean
@@ -79,32 +82,25 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   // When an item changes status it may no longer belong in the open tab. Keep it in place for a
   // moment (so the check animation is seen), then let it go, and say where it went, with Undo.
   const [lingering, setLingering] = useState<Set<string>>(new Set())
-  const [toast, setToast] = useState<{ id: number; text: string; undo?: () => void; view?: string; rateId?: string } | null>(null)
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 6000)
-    return () => clearTimeout(t)
-  }, [toast])
 
-  const setStatus = (it: Item, status: ItemStatus) => {
+  const setStatus = (it: Item, status: ItemStatus, extra: Partial<Item> = {}) => {
     if (status === it.status) return
     const before: Partial<Item> = { status: it.status, startedOn: it.startedOn, finishedOn: it.finishedOn }
     if (filter !== 'all' && status !== filter && !query) {
       setLingering((s) => new Set(s).add(it.id))
       setTimeout(() => setLingering((s) => { const n = new Set(s); n.delete(it.id); return n }), 1100)
     }
-    setToast({
-      id: Date.now(),
+    const view = filter !== 'all' && status !== filter ? status : undefined
+    showToast({
       text: `“${it.title}” moved to ${label(status)}`,
-      view: filter !== 'all' && status !== filter ? status : undefined,
-      undo: () => update(it.id, before),
-      rateId: status === 'done' && !it.rating ? it.id : undefined,
+      extra: status === 'done' && !it.rating ? <ToastStars onRate={(rating) => update(it.id, { rating })} /> : undefined,
+      actions: [...(view ? [{ label: 'View', run: () => setFilter(view) }] : []), { label: 'Undo', run: () => update(it.id, before) }],
     })
     const patch: Partial<Item> = { status }
     if (status === 'done' && !it.finishedOn) patch.finishedOn = todayISO()
     if (status !== 'done') patch.finishedOn = undefined
     if (status === 'active' && !it.startedOn) patch.startedOn = todayISO()
-    update(it.id, patch)
+    update(it.id, { ...patch, ...extra })
   }
 
   const finished = items.filter((i) => i.status === 'done')
@@ -189,16 +185,41 @@ export default function ListTracker({ config }: { config: ListConfig }) {
 
   const onList = (s: Suggestion) => items.some((i) => i.title.toLowerCase() === s.title.toLowerCase())
   // Choosing a search result adds it straight away (one tap), with its cover.
-  const pickSug = (s: Suggestion) => {
+  // Something just added: its cover flies from the search result into its place, then the card pops in.
+  const [arrived, setArrived] = useState<{ id: string; from?: DOMRect; image?: string } | null>(null)
+  const welcome = async (p: Promise<Item[]>, from?: DOMRect, image?: string) => {
+    const [it] = await p
+    if (it) setArrived({ id: it.id, from, image })
+  }
+  useEffect(() => {
+    if (!arrived) return
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-id="${arrived.id}"]`)
+    const done = setTimeout(() => setArrived(null), 1800)
+    if (!el) return () => clearTimeout(done)
+    el.scrollIntoView({ block: 'nearest' })
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (arrived.from && arrived.image && !reduce) flyCover(arrived.image, arrived.from, (el.querySelector('.cover') ?? el.querySelector('.row-text') ?? el) as HTMLElement)
+    return () => clearTimeout(done)
+  }, [arrived])
+
+  const pickSug = (s: Suggestion, i: number) => {
+    const from = document.querySelector(`#sug-${i} .suggest-img`)?.getBoundingClientRect()
     picked.current = ''
     setSugs([])
     setSugOpen(false)
     if (onList(s)) {
-      setToast({ id: Date.now(), text: `“${s.title}” is already on your list` })
+      showToast({ text: `“${s.title}” is already on your list` })
+      const there = items.find((it) => it.title.toLowerCase() === s.title.toLowerCase())
+      if (there) {
+        setFilter(there.status)
+        setQuery('')
+        setArrived({ id: there.id })
+      }
       return
     }
-    add([{ title: s.title, creator: s.creator, image: s.image }])
-    setToast({ id: Date.now(), text: `Added “${s.title}”` })
+    welcome(add([{ title: s.title, creator: s.creator, image: s.image }]), from, s.image)
+    showToast({ text: `Added “${s.title}” to ${label(backlog)}` })
+    setQuery('')
     setNewTitle('')
     setNewCreator('')
     setNewImage(undefined)
@@ -216,7 +237,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
       setSugIdx((i) => (i <= 0 ? sugs.length - 1 : i - 1))
     } else if (e.key === 'Enter' && sugIdx >= 0) {
       e.preventDefault()
-      pickSug(sugs[sugIdx])
+      pickSug(sugs[sugIdx], sugIdx)
     } else if (e.key === 'Escape') {
       e.stopPropagation()
       setSugOpen(false)
@@ -230,7 +251,9 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     picked.current = ''
     setNewImage(undefined)
     setSugOpen(false)
-    add([{ title: newTitle.trim(), creator: newCreator.trim() || undefined, link: withScheme(newLink.trim()), image }])
+    welcome(add([{ title: newTitle.trim(), creator: newCreator.trim() || undefined, link: withScheme(newLink.trim()), image }]))
+    showToast({ text: `Added “${newTitle.trim()}” to ${label(backlog)}` })
+    setQuery('')
     setNewTitle('')
     setNewCreator('')
     setNewLink('')
@@ -251,12 +274,29 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     )
   }
 
-  const loadSeed = async () => {
+  // Starter list: pick the ideas you want, any time. Ones already on the list are left out.
+  const [browsing, setBrowsing] = useState(false)
+  const [chosen, setChosen] = useState<Set<number>>(new Set())
+  const onListTitle = (t: string) => items.some((i) => i.title.toLowerCase() === t.toLowerCase())
+  const ideas = config.seed.map((s, i) => ({ ...s, i })).filter((s) => !onListTitle(s.title))
+  const addChosen = async () => {
+    const picks = ideas.filter((s) => chosen.has(s.i))
+    if (!picks.length) return
     setSeeding(true)
-    await add(config.seed)
+    await add(picks.map(({ title, creator, link }) => ({ title, creator, link })))
     setSeeding(false)
+    setChosen(new Set())
+    setBrowsing(false)
     setFilter(backlog)
+    showToast({ text: `Added ${picks.length} ${picks.length === 1 ? noun.one : noun.many}` })
   }
+  const toggleIdea = (i: number) =>
+    setChosen((c) => {
+      const n = new Set(c)
+      if (n.has(i)) n.delete(i)
+      else n.add(i)
+      return n
+    })
 
   const detail = (it: Item) => (
             <div className="row-detail">
@@ -279,21 +319,21 @@ export default function ListTracker({ config }: { config: ListConfig }) {
               {hasActive && (
                 <label className="field">
                   <span>Started</span>
-                  <input type="date" className="input" value={it.startedOn ?? ''} onChange={(e) => update(it.id, { startedOn: e.target.value || undefined })} />
+                  <DatePicker value={it.startedOn} max={it.finishedOn} onChange={(startedOn) => update(it.id, { startedOn })} aria-label="Started" />
                 </label>
               )}
               <label className="field">
                 <span>{config.doneVerb}</span>
-                <input
-                  type="date"
-                  className="input"
-                  value={it.finishedOn ?? ''}
-                  onChange={(e) =>
-                    update(it.id, {
-                      finishedOn: e.target.value || undefined,
-                      status: e.target.value ? 'done' : it.status === 'done' ? backlog : it.status,
-                    })
-                  }
+                <DatePicker
+                  value={it.finishedOn}
+                  min={it.startedOn}
+                  aria-label={config.doneVerb}
+                  onChange={(finishedOn) => {
+                    // A finish date means it's done: move it the usual way (with the message and Undo), then keep the date picked.
+                    if (finishedOn && it.status !== 'done') setStatus(it, 'done', { finishedOn })
+                    else if (!finishedOn && it.status === 'done') setStatus(it, backlog)
+                    else update(it.id, { finishedOn })
+                  }}
                 />
               </label>
               <div className="field">
@@ -329,10 +369,8 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                 <button
                   className="btn ghost sm danger"
                   onClick={() => {
-                    if (confirm(`Remove “${it.title}”?`)) {
-                      remove(it.id)
-                      setOpenId(null)
-                    }
+                    remove(it)
+                    setOpenId(null)
                   }}
                 >
                   <Icon name="delete" size="sm" /> Remove
@@ -349,11 +387,18 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         title={config.title}
         sub={config.subtitle}
         actions={
-          config.allowRandomPick && (
-            <button className="btn" onClick={pickRandom} disabled={!counts[backlog]}>
-              <Icon name="shuffle" size="sm" /> Pick one for me
-            </button>
-          )
+          <>
+            {!!config.seed.length && !!items.length && (
+              <button className="btn ghost" onClick={() => setBrowsing(!browsing)} aria-expanded={browsing}>
+                <Icon name="lightbulb" size="sm" /> Ideas
+              </button>
+            )}
+            {config.allowRandomPick && (
+              <button className="btn" onClick={pickRandom} disabled={!counts[backlog]}>
+                <Icon name="shuffle" size="sm" /> Pick one for me
+              </button>
+            )}
+          </>
         }
       />
 
@@ -372,6 +417,44 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         <span className="spacer" />
         <Spark counts={perMonth(finished.map((i) => i.finishedOn))} unit={noun.many} label={`${noun.many} ${config.doneVerb.toLowerCase()} per month, last 12 months`} />
       </section>
+
+      {(browsing || (!loading && !items.length && !!config.seed.length)) && (
+        <section className="card idea-pick">
+          <div className="card-head">
+            <h2 className="card-title"><Icon name="lightbulb" /> {config.seedLabel}</h2>
+            <span style={{ display: 'flex', gap: 8 }}>
+              {!!ideas.length && (
+                <button className="btn ghost sm" onClick={() => setChosen(chosen.size === ideas.length ? new Set() : new Set(ideas.map((s) => s.i)))}>
+                  {chosen.size === ideas.length ? 'Clear' : 'Select all'}
+                </button>
+              )}
+              {browsing && (
+                <button className="btn ghost sm icon" onClick={() => setBrowsing(false)} aria-label="Close ideas"><Icon name="close" size="sm" /></button>
+              )}
+            </span>
+          </div>
+          {ideas.length ? (
+            <>
+              <p className="hint">Tap the ones you want, then add them. You can come back for more any time.</p>
+              <ul className="idea-list">
+                {ideas.map((s) => (
+                  <li key={s.i}>
+                    <button className={`idea ${chosen.has(s.i) ? 'on' : ''}`} aria-pressed={chosen.has(s.i)} onClick={() => toggleIdea(s.i)}>
+                      <span className="idea-check" aria-hidden>{chosen.has(s.i) ? '✓' : '+'}</span>
+                      <span className="idea-text"><b>{s.title}</b>{s.creator && <small>{s.creator}</small>}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button className="btn accent" disabled={!chosen.size || seeding} onClick={addChosen}>
+                {seeding ? 'Adding…' : chosen.size ? `Add ${chosen.size} ${chosen.size === 1 ? noun.one : noun.many}` : 'Pick some above'}
+              </button>
+            </>
+          ) : (
+            <p className="hint">Everything from this list is already on yours.</p>
+          )}
+        </section>
+      )}
 
       <form className="quick-add" onSubmit={submit}>
         <span className="plus" aria-hidden>+</span>
@@ -396,7 +479,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
           autoComplete="off"
         />
         {showSugs && (
-          <ul className="suggest" id="add-suggestions" role="listbox" aria-label={`${lookup!.source} results`}>
+          <ul className={`suggest ${config.kind === 'album' || config.kind === 'song' ? 'square' : ''}`} id="add-suggestions" role="listbox" aria-label={`${lookup!.source} results`}>
             {sugs.map((s, i) => (
               <li
                 key={`${s.title}|${s.creator}|${i}`}
@@ -406,7 +489,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                 className={`suggest-item ${i === sugIdx ? 'active' : ''}`}
                 onMouseDown={(e) => {
                   e.preventDefault()
-                  pickSug(s)
+                  pickSug(s, i)
                 }}
                 onMouseEnter={() => setSugIdx(i)}
               >
@@ -415,12 +498,16 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                   <b>{s.title}</b>
                   <small>{[s.creator, s.year].filter(Boolean).join(' · ') || s.detail}</small>
                 </span>
-                {onList(s) && <span className="pace-badge neutral">On list</span>}
+                {onList(s) ? (
+                  <span className="pace-badge neutral">On your list</span>
+                ) : (
+                  <span className="suggest-add" aria-hidden><Icon name="add" size="sm" /> Add</span>
+                )}
               </li>
             ))}
             {sugState === 'loading' && !sugs.length && <li className="suggest-note">Searching {lookup!.source}…</li>}
             {sugState === 'error' && <li className="suggest-note">Search unavailable. Type the title and add it by hand.</li>}
-            {sugs.length > 0 && <li className="suggest-note">↑↓ to choose · Enter to fill · from {lookup!.source}</li>}
+            {sugs.length > 0 && <li className="suggest-note">Tap one to add it · ↑↓ and Enter work too · from {lookup!.source}</li>}
           </ul>
         )}
         <span className="divider" />
@@ -475,14 +562,11 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         </div>
       </div>
 
-      <ul className={grid ? `cover-grid ${config.kind === 'album' ? 'square' : ''}` : 'list'} ref={listRef}>
+      <ul className={grid ? `cover-grid ${config.kind === 'album' || config.kind === 'song' ? 'square' : ''}` : 'list'} ref={listRef}>
         {loading && <li className="empty">Loading…</li>}
         {!loading && !items.length && (
           <li className="empty">
-            <p>Nothing here yet. Add {an(noun.one)} above, or load a sample list to try it out.</p>
-            <button className="btn accent" onClick={loadSeed} disabled={seeding}>
-              {seeding ? 'Loading…' : `${config.seedLabel} · ${config.seed.length}`}
-            </button>
+            <p>Nothing here yet. Add {an(noun.one)} above{config.seed.length ? ', or pick some ideas' : ''}.</p>
           </li>
         )}
         {!loading && !!items.length && !visible.length && <li className="empty">{query ? `No match for “${query}”.` : 'Nothing in this view.'}</li>}
@@ -495,7 +579,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
               <Fragment key={it.id}>
                 <li
                   data-id={it.id}
-                  className={`cover-card ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''} ${lingering.has(it.id) ? 'leaving' : ''}`}
+                  className={`cover-card ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''} ${lingering.has(it.id) ? 'leaving' : ''} ${arrived?.id === it.id ? (arrived.from && arrived.image ? 'arrive flown' : 'arrive') : ''}`}
                   onAnimationEnd={() => setFlashId(null)}
                 >
                   <button className="cover" onClick={() => setOpenId(open ? null : it.id)} aria-expanded={open} aria-label={`${it.title}: details`}>
@@ -546,7 +630,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
             <li
               key={it.id}
               data-id={it.id}
-              className={`row ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''} ${lingering.has(it.id) ? 'leaving' : ''}`}
+              className={`row ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''} ${lingering.has(it.id) ? 'leaving' : ''} ${arrived?.id === it.id ? (arrived.from && arrived.image ? 'arrive flown' : 'arrive') : ''}`}
               onAnimationEnd={() => setFlashId(null)}
             >
               <div className="row-main">
@@ -615,23 +699,47 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         </div>
       )}
 
-      {toast && (
-        <div className="toast" role="status" key={toast.id}>
-          <span>{toast.text}</span>
-          {toast.rateId && (
-            <Stars value={items.find((i) => i.id === toast.rateId)?.rating} onChange={(rating) => { update(toast.rateId!, { rating }); setToast(null) }} />
-          )}
-          {toast.view && (
-            <button className="linkish" onClick={() => { setFilter(toast.view!); setToast(null) }}>View</button>
-          )}
-          {toast.undo && (
-            <button className="linkish" onClick={() => { toast.undo!(); setToast(null) }}>Undo</button>
-          )}
-          <button className="btn ghost sm icon" onClick={() => setToast(null)} aria-label="Dismiss"><Icon name="close" size="sm" /></button>
-        </div>
-      )}
     </div>
   )
+}
+
+/** Stars inside the message bar, to rate something just finished. */
+function ToastStars({ onRate }: { onRate: (n: number | undefined) => void }) {
+  const [v, setV] = useState<number | undefined>()
+  return (
+    <Stars
+      value={v}
+      onChange={(n) => {
+        setV(n)
+        onRate(n)
+      }}
+    />
+  )
+}
+
+/** A copy of the cover glides, in a gentle arc, from the search result to where the item now sits. */
+function flyCover(src: string, from: DOMRect, target: HTMLElement) {
+  const to = target.getBoundingClientRect()
+  const img = document.createElement('img')
+  img.src = src
+  img.className = 'fly-cover'
+  Object.assign(img.style, { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` })
+  document.body.appendChild(img)
+  const dx = to.left - from.left
+  const dy = to.top - from.top
+  const sx = to.width / from.width
+  const sy = to.height / from.height
+  const lift = Math.min(120, Math.abs(dy) * 0.35 + 40)
+  img
+    .animate(
+      [
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+        { transform: `translate(${dx * 0.55}px, ${dy * 0.55 - lift}px) scale(${1 + (sx - 1) * 0.55}, ${1 + (sy - 1) * 0.55})`, opacity: 1, offset: 0.55 },
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, opacity: 0.85 },
+      ],
+      { duration: 620, easing: 'cubic-bezier(0.3, 0.7, 0.3, 1)' },
+    )
+    .finished.finally(() => img.remove())
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -642,6 +750,7 @@ const PACE: Partial<Record<Kind, { workers: number; gap: number }>> = {
   book: { workers: 4, gap: 0 },
   movie: { workers: 2, gap: 250 },
   album: { workers: 1, gap: 2500 },
+  song: { workers: 1, gap: 2500 },
 }
 const isThrottled = (err: unknown) => err instanceof Error && /\((403|429)\)/.test(err.message)
 

@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import DatePicker from '../components/DatePicker'
 import DraftField from '../components/DraftField'
 import Icon from '../components/Icon'
 import { Metric, PageHeader, ProgressBar, isTypingTarget } from '../components/ui'
-import { goalCountries, tripSeed } from '../data/trips'
 import { useSetting, useTrips, type Trip, type TripKind, type TripStatus } from '../lib/db'
-import { dateRange, daysFrom, lengthDays, nextTrip, norm } from '../lib/trips'
+import { EVENT_TYPES, dateRange, daysFrom, eventType, lengthDays, nextTrip, norm, spansDays } from '../lib/trips'
 import { MONTHS, daysUntil, todayISO } from '../lib/year'
+
+const an = (w: string) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`)
+const addDaysISO = (iso: string, n: number) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  const t = new Date(y, m - 1, d + n)
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+}
 
 const STATUSES: { id: TripStatus; label: string }[] = [
   { id: 'idea', label: 'Idea' },
@@ -15,12 +22,11 @@ const STATUSES: { id: TripStatus; label: string }[] = [
   { id: 'cancelled', label: 'Cancelled' },
 ]
 
-export default function Trips() {
+export default function Events() {
   const { trips, loading, error, clearError, add, update, remove } = useTrips()
   const [countries, setCountries] = useSetting<string[]>('trips:countries', [])
   const [openId, setOpenId] = useState<string | null>(null)
   const [flashId, setFlashId] = useState<string | null>(null)
-  const [seeding, setSeeding] = useState(false)
   const listRef = useRef<HTMLUListElement>(null)
   const addRef = useRef<HTMLInputElement>(null)
 
@@ -40,6 +46,8 @@ export default function Trips() {
   const today = todayISO()
   const live = trips.filter((t) => t.status !== 'cancelled')
   const doneTrips = trips.filter((t) => t.kind === 'trip' && t.status === 'done')
+  const doneYear = trips.filter((t) => t.status === 'done' && t.startOn && t.startOn >= addDaysISO(today, -365)).length
+  const hasTrips = trips.some((t) => t.kind === 'trip')
   const daysAway = doneTrips.reduce((s, t) => s + lengthDays(t), 0)
   const visited = new Set(trips.filter((t) => t.status === 'done' && t.country).map((t) => norm(t.country)))
   const countriesHit = countries.filter((c) => visited.has(norm(c))).length
@@ -72,7 +80,7 @@ export default function Trips() {
     )
   }
 
-  const empty = { title: '', kind: 'trip' as TripKind, startOn: '', endOn: '', country: '' }
+  const empty = { title: '', kind: 'concert' as TripKind, startOn: '', endOn: '', where: '' }
   const [form, setForm] = useState(empty)
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -82,8 +90,9 @@ export default function Trips() {
         kind: form.kind,
         title: form.title.trim(),
         startOn: form.startOn || undefined,
-        endOn: form.kind === 'trip' && form.endOn && (!form.startOn || form.endOn >= form.startOn) ? form.endOn : undefined,
-        country: form.country.trim() || undefined,
+        endOn: spansDays(form.kind) && form.endOn && (!form.startOn || form.endOn >= form.startOn) ? form.endOn : undefined,
+        // A trip's "where" is usually a country (it ticks off Countries to see); anything else, a venue or city.
+        ...(form.kind === 'trip' ? { country: form.where.trim() || undefined } : { place: form.where.trim() || undefined }),
         status: form.startOn ? 'planned' : 'idea',
       },
     ])
@@ -95,7 +104,7 @@ export default function Trips() {
 
   return (
     <div className="page">
-      <PageHeader icon="flight_takeoff" title="Trips" sub={`Trips, events and ${countries.length} countries to see`} />
+      <PageHeader icon="event" title="Events" sub="Concerts, games, shows, birthdays and trips: everything with a date you’re looking forward to." />
 
       {error && (
         <div className="alert" role="alert">
@@ -111,52 +120,43 @@ export default function Trips() {
             value={next ? (nextIn! > 0 ? <>{nextIn}<small> days</small></> : 'Now') : '—'}
             note={next ? `${next.title} · ${dateRange(next)}` : 'Nothing scheduled'}
           />
-          <Metric label="Trips taken" value={doneTrips.length} />
-          <Metric label="Days away" value={daysAway} />
-          <div className="metric" style={{ minWidth: 130 }}>
-            <span className="metric-label">Countries to see</span>
-            <span className="metric-value">{countriesHit}<small> / {countries.length}</small></span>
-            <ProgressBar value={countriesHit} max={countries.length} label="Countries visited" />
-          </div>
+          <Metric label="Done" value={doneYear} note="in the last 12 months" />
+          {hasTrips && <Metric label="Trips taken" value={doneTrips.length} note={`${daysAway} ${daysAway === 1 ? 'day' : 'days'} away`} />}
+          {!!countries.length && (
+            <div className="metric" style={{ minWidth: 130 }}>
+              <span className="metric-label">Countries to see</span>
+              <span className="metric-value">{countriesHit}<small> / {countries.length}</small></span>
+              <ProgressBar value={countriesHit} max={countries.length} label="Countries visited" />
+            </div>
+          )}
         </div>
         <Timeline trips={live} onPick={focus} />
       </section>
 
       <form className="quick-add" onSubmit={submit}>
         <span className="plus" aria-hidden>+</span>
-        <input ref={addRef} className="input main" placeholder="Add a trip or date…" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} aria-label="Title" />
+        <input ref={addRef} className="input main" placeholder={form.kind === 'trip' ? 'Add a trip…' : form.kind === 'birthday' ? 'Whose birthday?' : `Add ${an(eventType(form.kind).label.toLowerCase())}…`} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} aria-label="Title" />
         <select className="select" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as TripKind })} aria-label="Type">
-          <option value="trip">Trip</option>
-          <option value="event">Event</option>
+          {EVENT_TYPES.map((t) => (
+            <option key={t.id} value={t.id}>{t.label}</option>
+          ))}
         </select>
         <span className="divider" />
-        <label className="inline-date"><span>{form.kind === 'trip' ? 'Leave' : 'Date'}</span><input className="input" type="date" value={form.startOn} onChange={(e) => setForm({ ...form, startOn: e.target.value })} /></label>
-        {form.kind === 'trip' && (
-          <label className="inline-date"><span>Return</span><input className="input" type="date" min={form.startOn || undefined} value={form.endOn} onChange={(e) => setForm({ ...form, endOn: e.target.value })} /></label>
+        <DatePicker value={form.startOn || undefined} placeholder={spansDays(form.kind) ? 'From' : 'Date'} onChange={(v) => setForm({ ...form, startOn: v ?? '', endOn: form.endOn && v && form.endOn < v ? v : form.endOn })} aria-label={spansDays(form.kind) ? 'From' : 'Date'} />
+        {spansDays(form.kind) && (
+          <DatePicker value={form.endOn || undefined} min={form.startOn || undefined} placeholder="To" onChange={(v) => setForm({ ...form, endOn: v ?? '' })} aria-label="To" />
         )}
         <span className="divider" />
-        <input className="input side" placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} aria-label="Country" />
+        <input className="input side" placeholder={form.kind === 'trip' ? 'Country' : 'Where'} value={form.where} onChange={(e) => setForm({ ...form, where: e.target.value })} aria-label={form.kind === 'trip' ? 'Country' : 'Where'} />
         {form.title ? <button className="btn primary" type="submit">Add</button> : <span className="kbd" style={{ marginRight: 6 }}>n</span>}
       </form>
 
-      <div className="trip-layout">
+      <div className={`trip-layout ${hasTrips || countries.length ? '' : 'solo'}`}>
         <ul className="list" ref={listRef}>
           {loading && <li className="empty">Loading…</li>}
           {!loading && !trips.length && (
             <li className="empty">
-              <p>No trips yet. Add one above, or start from the starter plan.</p>
-              <button
-                className="btn accent"
-                disabled={seeding}
-                onClick={async () => {
-                  setSeeding(true)
-                  await add(tripSeed)
-                  if (!countries.length) setCountries(goalCountries)
-                  setSeeding(false)
-                }}
-              >
-                {seeding ? 'Loading…' : `Load the starter plan · ${tripSeed.length}`}
-              </button>
+              <p>Nothing here yet. Add a concert, a game, a friend’s birthday or a weekend away. Anything without a date waits under Ideas.</p>
             </li>
           )}
           {groups.map((g) => (
@@ -164,6 +164,7 @@ export default function Trips() {
           ))}
         </ul>
 
+        {(hasTrips || !!countries.length) && (
         <aside className="card">
           <div className="card-head">
             <h2 className="card-title"><Icon name="public" /> Countries to see</h2>
@@ -197,6 +198,7 @@ export default function Trips() {
           </form>
           <p className="hint" style={{ marginTop: 8 }}>Checks off when a trip there is marked Done.</p>
         </aside>
+        )}
       </div>
     </div>
   )
@@ -208,7 +210,7 @@ type RowProps = {
   setFlashId: (id: string | null) => void
   setOpenId: (id: string | null) => void
   update: (id: string, patch: Partial<Trip>) => void
-  remove: (id: string) => void
+  remove: (t: Trip) => void
   today: string
 }
 
@@ -245,7 +247,7 @@ function TripRow({ t, openId, flashId, setFlashId, setOpenId, update, remove, to
         </button>
         <button className="row-text" onClick={() => setOpenId(open ? null : t.id)} aria-expanded={open}>
           <span className="row-title">
-            {t.kind === 'event' && <span className="ev-dot" aria-label="Event">◆</span>}
+            <Icon name={eventType(t.kind).icon} size="sm" className="ev-icon" />
             {t.title}
           </span>
           {(t.place || t.country) && <span className="row-sub">{[t.place, t.country !== t.place ? t.country : undefined].filter(Boolean).join(' · ')}</span>}
@@ -253,7 +255,7 @@ function TripRow({ t, openId, flashId, setFlashId, setOpenId, update, remove, to
         <div className="row-meta">
           <span className="row-date">
             {dateRange(t)}
-            {t.kind === 'trip' && t.startOn ? ` · ${lengthDays(t)}d` : ''}
+            {spansDays(t.kind) && t.endOn && t.startOn ? ` · ${lengthDays(t)}d` : ''}
           </span>
           <select
             className={`chip-select s-${unresolved ? 'warn' : t.status}`}
@@ -281,19 +283,18 @@ function TripRow({ t, openId, flashId, setFlashId, setOpenId, update, remove, to
           </label>
           <label className="field">
             <span>Type</span>
-            <select className="select" value={t.kind} onChange={(e) => update(t.id, { kind: e.target.value as TripKind, ...(e.target.value === 'event' ? { endOn: undefined } : {}) })}>
-              <option value="trip">Trip</option>
-              <option value="event">Event</option>
+            <select className="select" value={t.kind} onChange={(e) => update(t.id, { kind: e.target.value as TripKind, ...(!spansDays(e.target.value as TripKind) ? { endOn: undefined } : {}) })}>
+              {EVENT_TYPES.map((x) => (
+                <option key={x.id} value={x.id}>{x.label}</option>
+              ))}
             </select>
           </label>
           <label className="field">
-            <span>{t.kind === 'trip' ? 'Leave' : 'Date'}</span>
-            <input
-              type="date"
-              className="input"
-              value={t.startOn ?? ''}
-              onChange={(e) => {
-                const startOn = e.target.value || undefined
+            <span>{spansDays(t.kind) ? 'From' : 'Date'}</span>
+            <DatePicker
+              value={t.startOn}
+              aria-label={spansDays(t.kind) ? 'From' : 'Date'}
+              onChange={(startOn) => {
                 update(t.id, {
                   startOn,
                   ...(t.endOn && startOn && t.endOn < startOn ? { endOn: startOn } : {}),
@@ -302,17 +303,17 @@ function TripRow({ t, openId, flashId, setFlashId, setOpenId, update, remove, to
               }}
             />
           </label>
-          {t.kind === 'trip' ? (
+          {spansDays(t.kind) ? (
             <label className="field">
-              <span>Return</span>
-              <input type="date" className="input" min={t.startOn} value={t.endOn ?? ''} onChange={(e) => update(t.id, { endOn: e.target.value || undefined })} />
+              <span>To</span>
+              <DatePicker value={t.endOn} min={t.startOn} aria-label="To" onChange={(endOn) => update(t.id, { endOn })} />
             </label>
           ) : (
             <span />
           )}
           <label className="field">
             <span>Place</span>
-            <DraftField value={t.place} placeholder="City, park, venue" onSave={(place) => update(t.id, { place })} />
+            <DraftField value={t.place} placeholder="Venue, city, park" onSave={(place) => update(t.id, { place })} />
           </label>
           <label className="field">
             <span>Country</span>
@@ -320,16 +321,14 @@ function TripRow({ t, openId, flashId, setFlashId, setOpenId, update, remove, to
           </label>
           <label className="field wide">
             <span>Notes</span>
-            <DraftField multiline rows={2} value={t.notes} placeholder="Plans, bookings, memories" onSave={(notes) => update(t.id, { notes })} />
+            <DraftField multiline rows={2} value={t.notes} placeholder="Tickets, who’s going, plans, memories" onSave={(notes) => update(t.id, { notes })} />
           </label>
           <div className="actions">
             <button
               className="btn ghost sm danger"
               onClick={() => {
-                if (confirm(`Remove “${t.title}”?`)) {
-                  remove(t.id)
-                  setOpenId(null)
-                }
+                remove(t)
+                setOpenId(null)
               }}
             >
               <Icon name="delete" size="sm" /> Remove
@@ -356,14 +355,15 @@ function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => vo
   const placed = dated.map((t) => {
     const rawStart = daysFrom(from, t.startOn!)
     const start = Math.max(0, rawStart)
-    const len = t.kind === 'trip' ? Math.min(lengthDays(t) - (start - rawStart), total - start) : 1
+    const bar = spansDays(t.kind) && !!t.endOn && t.endOn !== t.startOn
+    const len = bar ? Math.min(lengthDays(t) - (start - rawStart), total - start) : 1
     const end = start + Math.max(len, 5)
     let lane = lanes.findIndex((free) => free <= start)
     if (lane === -1) {
       lane = lanes.length
       lanes.push(end)
     } else lanes[lane] = end
-    return { t, start, len, lane }
+    return { t, start, len, lane, bar }
   })
   const laneCount = Math.max(1, lanes.length)
   const todayIdx = daysFrom(from, todayISO())
@@ -379,13 +379,13 @@ function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => vo
           <span key={m.at} className="tl-month-line" style={{ left: `${(m.at / total) * 100}%` }} />
         ))}
         {todayIdx >= 0 && <span className="tl-today" style={{ left: `${(todayIdx / total) * 100}%` }} title="Today" />}
-        {placed.map(({ t, start, len, lane }) => (
+        {placed.map(({ t, start, len, lane, bar }) => (
           <button
             key={t.id}
-            className={`tl-item ${t.kind} ${t.status === 'done' ? 'done' : ''} ${start / total > 0.75 ? 'edge-r' : start / total < 0.12 ? 'edge-l' : ''}`}
+            className={`tl-item ${bar ? 'trip' : 'event'} ${t.status === 'done' ? 'done' : ''} ${start / total > 0.75 ? 'edge-r' : start / total < 0.12 ? 'edge-l' : ''}`}
             style={{
               left: `${(start / total) * 100}%`,
-              width: t.kind === 'trip' ? `max(8px, ${(len / total) * 100}%)` : undefined,
+              width: bar ? `max(8px, ${(len / total) * 100}%)` : undefined,
               top: lane * 22 + 6,
             }}
             onClick={() => onPick(t.id)}
@@ -401,9 +401,9 @@ function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => vo
         ))}
       </div>
       <div className="tl-legend">
-        <span><i className="lg trip" /> Trip</span>
+        <span><i className="lg event" /> One day</span>
+        <span><i className="lg trip" /> Several days</span>
         <span><i className="lg trip done" /> Done</span>
-        <span><i className="lg event" /> Event</span>
         {todayIdx >= 0 && <span><i className="lg today" /> Today</span>}
       </div>
     </figure>

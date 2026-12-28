@@ -1,22 +1,25 @@
 import { Link } from 'react-router-dom'
-import { aims, goals, prayer, scrolls, scrollsTitle } from '../data/principles'
+import Icon from '../components/Icon'
+import { STARTER_SECTIONS, trackers } from '../data/trackers'
 
-const toRoman = (n: number) =>
-  ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n - 1] ?? String(n)
+const STEPS = [
+  { n: 'I', title: 'Start small', text: 'Every account opens with Books, Movies and Music. Search a title and its cover comes with it.' },
+  { n: 'II', title: 'Add what you need', text: 'Guitar, events and trips, faith, health and habits, principles, or a list you make yourself: restaurants, shows, gift ideas.' },
+  { n: 'III', title: 'Tick it off', text: 'Mark things done in one tap, rate them, keep a streak. Undo is always one tap away.' },
+]
 
 export default function Home() {
+  const starters = trackers.filter((t) => STARTER_SECTIONS.includes(t.slug))
+  const extras = trackers.filter((t) => t.ready && !STARTER_SECTIONS.includes(t.slug))
   return (
     <div className="landing">
       <section className="hero">
-        <p className="eyebrow">A life of resolve</p>
+        <p className="eyebrow">A calm place to keep track</p>
         <h1 className="title">
           Capitol <em>of</em> Kwan
         </h1>
-        <p className="motto">
-          The Whole Package: Love, Respect, Community, and the Dollars that go with it
-        </p>
         <p className="pitch">
-          One calm place to keep track of the books you read, films you watch, albums you love, songs you’re learning, daily habits, workouts and trips.
+          Keep the books you read, films you watch and albums you love in one place, then add whatever else you want to follow: habits, workouts, concerts and trips, songs to learn, or lists of your own.
         </p>
         <div className="hero-cta">
           <Link to="/signin?mode=signup" className="cta-primary">Create a free account</Link>
@@ -25,78 +28,46 @@ export default function Home() {
       </section>
 
       <section className="section">
-        <h2 className="section-title">Guiding Principles</h2>
-        <div className="principles">
-          <article className="principle">
-            <header className="principle-head">
-              <span className="principle-num">I</span>
-              <h3>{scrollsTitle}</h3>
-            </header>
-            <ol className="scrolls">
-              {scrolls.map((s) => (
-                <li key={s.number} className="scroll">
-                  <span className="scroll-num">{toRoman(s.number)}</span>
-                  <span className="scroll-text">{s.text}</span>
-                </li>
-              ))}
-            </ol>
-          </article>
-
-          <article className="principle">
-            <header className="principle-head">
-              <span className="principle-num">II</span>
-              <h3>{prayer.title}</h3>
-            </header>
-            <blockquote className="prayer">
-              {prayer.stanzas.map((stanza, i) => (
-                <p key={i}>
-                  {stanza.map((line, j) => (
-                    <span key={j} className="line">
-                      {line}
-                    </span>
-                  ))}
-                </p>
-              ))}
-              <p className="amen">{prayer.closing}</p>
-            </blockquote>
-          </article>
-
-          <article className="principle">
-            <header className="principle-head">
-              <span className="principle-num">III</span>
-              <h3>{aims.title}</h3>
-            </header>
-            <dl className="aims">
-              {aims.items.map((a) => (
-                <div key={a.name} className="aim">
-                  <dt>
-                    {a.name} <span className="aim-gloss">{a.gloss}</span>
-                  </dt>
-                  <dd>{a.text}</dd>
-                </div>
-              ))}
-            </dl>
-          </article>
-        </div>
+        <h2 className="section-title">How it works</h2>
+        <ol className="steps">
+          {STEPS.map((s) => (
+            <li key={s.n} className="step">
+              <span className="principle-num">{s.n}</span>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
       <section className="section">
-        <h2 className="section-title">Goals</h2>
-        <dl className="goals">
-          {goals.map((g) => (
-            <div key={g.pillar} className="pillar">
-              <dt>{g.pillar}</dt>
-              {g.items.map((item) => (
-                <dd key={item}>{item}</dd>
-              ))}
-            </div>
+        <h2 className="section-title">Sections</h2>
+        <ul className="feature-grid">
+          {starters.map((t) => (
+            <li key={t.slug} className="feature">
+              <Icon name={t.icon} />
+              <b>{t.name} <span className="feature-tag">Included</span></b>
+              <span>{t.blurb}</span>
+            </li>
           ))}
-        </dl>
+          {extras.map((t) => (
+            <li key={t.slug} className="feature">
+              <Icon name={t.icon} />
+              <b>{t.name} <span className="feature-tag add">Add it</span></b>
+              <span>{t.blurb}</span>
+            </li>
+          ))}
+          <li className="feature">
+            <Icon name="add_circle" />
+            <b>Your own lists <span className="feature-tag add">Add it</span></b>
+            <span>Name it, pick an icon, and start ticking things off.</span>
+          </li>
+        </ul>
       </section>
 
       <section className="cta">
-        <p>Track books, films, music, guitar, trips, faith and health, for good.</p>
-        <Link to="/signin">Sign in to start</Link>
+        <p>Private to your account. Free. Works on your phone.</p>
+        <Link to="/signin?mode=signup">Create your account</Link>
       </section>
     </div>
   )

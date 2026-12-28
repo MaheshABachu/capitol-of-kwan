@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import DatePicker from '../components/DatePicker'
 import DraftField from '../components/DraftField'
 import Icon from '../components/Icon'
 import { Metric, PageHeader, ProgressBar, Spark } from '../components/ui'
-import { useHabits, useSetting, useWorkouts, type Habit } from '../lib/db'
+import { useHabits, useSetting, useWorkouts, type Exercise, type Habit, type HabitWorkout } from '../lib/db'
+import { showToast } from '../lib/toast'
 import {
   RACES_DEFAULT,
   RACE_ICON,
@@ -24,7 +26,11 @@ import {
 import { addDays } from '../lib/faith'
 import { formatDate, inLast12Months, perMonth, todayISO } from '../lib/year'
 
+type HabitsApi = ReturnType<typeof useHabits>
+
 export default function Health() {
+  // One copy of the habits, so logging a workout can tick its linked habits in the table above.
+  const habitsApi = useHabits()
   return (
     <div className="page">
       <PageHeader
@@ -33,9 +39,9 @@ export default function Health() {
         sub="Daily habits, training and the races you're working toward."
       />
       <div className="stack">
-        <Habits />
+        <Habits api={habitsApi} />
         <Races />
-        <Training />
+        <Training keepForWorkout={habitsApi.keepForWorkout} />
       </div>
     </div>
   )
@@ -49,9 +55,10 @@ const weekday = (iso: string) => {
   return WEEKDAY[new Date(y, m - 1, d).getDay()]
 }
 
-function Habits() {
-  const { habits, checks, loading, error, add, update, remove, toggle } = useHabits()
+function Habits({ api }: { api: HabitsApi }) {
+  const { habits, checks, loading, error, add, update, remove, toggle } = api
   const [editing, setEditing] = useState(false)
+  const [range, setRange] = useSetting<'week' | 'year'>('health:habit-range', 'week')
   const [draft, setDraft] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const today = todayISO()
@@ -94,9 +101,17 @@ function Habits() {
       <div className="card-head">
         <h2 className="card-title"><Icon name="task_alt" /> Habits</h2>
         {!!habits.length && (
-          <button className={`btn sm ${editing ? 'primary' : 'ghost'}`} onClick={() => setEditing(!editing)}>
-            <Icon name={editing ? 'check' : 'edit'} size="sm" /> {editing ? 'Done' : 'Edit'}
-          </button>
+          <span className="card-actions">
+            {!editing && (
+              <div className="seg" role="radiogroup" aria-label="Show">
+                <button role="radio" aria-checked={range === 'week'} className={range === 'week' ? 'on' : ''} onClick={() => setRange('week')}>Week</button>
+                <button role="radio" aria-checked={range === 'year'} className={range === 'year' ? 'on' : ''} onClick={() => setRange('year')}>Year</button>
+              </div>
+            )}
+            <button className={`btn sm ${editing ? 'primary' : 'ghost'}`} onClick={() => setEditing(!editing)}>
+              <Icon name={editing ? 'check' : 'edit'} size="sm" /> {editing ? 'Done' : 'Edit'}
+            </button>
+          </span>
         )}
       </div>
       {error && <div className="alert">Couldn’t save: {error}</div>}
@@ -108,7 +123,7 @@ function Habits() {
             {STARTER_HABITS.map((h) => {
               const on = picked.includes(h.name)
               return (
-                <button key={h.name} className={`btn sm ${on ? 'good' : ''}`} aria-pressed={on} onClick={() => setPicked(on ? picked.filter((p) => p !== h.name) : [...picked, h.name])}>
+                <button key={h.name} className={`btn sm ${on ? 'good' : ''}`} aria-pressed={on} onClick={() => setPicked((cur) => (cur.includes(h.name) ? cur.filter((p) => p !== h.name) : [...cur, h.name]))}>
                   {on ? '✓' : <Icon name={h.icon} size="sm" />} {h.name}
                 </button>
               )
@@ -133,6 +148,9 @@ function Habits() {
             <Spark counts={perMonth(allChecks)} unit="check-ins" label="Habit check-ins per month, last 12 months" />
           </div>
 
+          {range === 'year' && !editing ? (
+            <HabitYear live={live} checks={checks} toggle={toggle} today={today} />
+          ) : (
           <div className="habit-table" role="table" aria-label="Habits, last 7 days">
             <div className="habit-row head" role="row">
               <span role="columnheader">Habit</span>
@@ -154,10 +172,23 @@ function Habits() {
                       <DraftField value={h.name} onSave={(name) => name && update(h.id, { name })} />
                       <button className="btn ghost sm icon" disabled={i === 0} onClick={() => move(h, -1)} aria-label={`Move ${h.name} up`}><Icon name="arrow_upward" size="sm" /></button>
                       <button className="btn ghost sm icon" disabled={i === live.length - 1} onClick={() => move(h, 1)} aria-label={`Move ${h.name} down`}><Icon name="arrow_downward" size="sm" /></button>
-                      <button className="btn ghost sm icon" onClick={() => update(h.id, { archived: true })} aria-label={`Pause ${h.name}`} title="Pause (keeps history)"><Icon name="pause" size="sm" /> <span className="btn-text">Pause</span></button>
+                      <select
+                        className="select sm habit-link"
+                        value={h.workout ?? ''}
+                        onChange={(e) => update(h.id, { workout: (e.target.value || undefined) as HabitWorkout | undefined })}
+                        aria-label={`Keep ${h.name} automatically when I log…`}
+                        title="Keep this habit automatically when you log a workout"
+                      >
+                        <option value="">Tick by hand</option>
+                        <option value="any">Ticks with any workout</option>
+                        {SPORTS.map((s) => (
+                          <option key={s.id} value={s.id}>Ticks with a {s.label.toLowerCase()}</option>
+                        ))}
+                      </select>
+                      <button className="btn ghost sm" onClick={() => update(h.id, { archived: true })} aria-label={`Pause ${h.name}`} title="Pause (keeps history)"><Icon name="pause" size="sm" /> <span className="btn-text">Pause</span></button>
                       <button
-                        className="btn ghost sm icon danger"
-                        onClick={() => confirm(`Delete “${h.name}” and all ${days.size} check-ins?`) && remove(h.id)}
+                        className="btn ghost sm danger"
+                        onClick={() => remove(h)}
                         aria-label={`Delete ${h.name}`}
                       >
                         <Icon name="delete" size="sm" /> <span className="btn-text">Delete</span>
@@ -168,6 +199,11 @@ function Habits() {
                       <span className="habit-check" aria-hidden>{days.has(today) ? '✓' : ''}</span>
                       <Icon name={h.icon ?? 'check_circle'} size="sm" />
                       <span className="nm">{h.name}</span>
+                      {h.workout && (
+                        <span className="habit-auto" title={`Ticks itself when you log ${h.workout === 'any' ? 'any workout' : `a ${SPORTS.find((s) => s.id === h.workout)?.label.toLowerCase()}`}`}>
+                          <Icon name="bolt" size="sm" />
+                        </span>
+                      )}
                     </button>
                   )}
                   {!editing && (
@@ -198,6 +234,7 @@ function Habits() {
               )
             })}
           </div>
+          )}
 
           {addForm}
 
@@ -217,6 +254,125 @@ function Habits() {
         </>
       )}
     </section>
+  )
+}
+
+/* ---------------- Habits: the past year ---------------- */
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A calendar of the last 12 months, one square a day: all habits together, or one habit (tap a day to fix it). */
+function HabitYear({ live, checks, toggle, today }: { live: Habit[]; checks: Record<string, Set<string>>; toggle: (id: string, day: string) => void; today: string }) {
+  const [pick, setPick] = useState<string>('all')
+  const habit = live.find((h) => h.id === pick)
+  const scroller = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth // today is at the right
+  }, [])
+
+  const first = weekStart(addDays(today, -364))
+  const days: string[] = []
+  for (let d = first; d <= today; d = addDays(d, 1)) days.push(d)
+  const yearDays = days.filter((d) => d >= addDays(today, -364))
+  const weeks = Math.ceil(days.length / 7)
+  // Label a column with its month when that month starts inside it.
+  const labels = Array.from({ length: weeks }, (_, w) => {
+    const col = days.slice(w * 7, w * 7 + 7)
+    const start = col.find((d) => d.endsWith('-01'))
+    if (start) return MONTH_SHORT[Number(start.slice(5, 7)) - 1]
+    // The first column names its month too, unless the next month's label is right beside it.
+    const soon = days.slice(7, 21).some((d) => d.endsWith('-01'))
+    return w === 0 && !soon ? MONTH_SHORT[Number(col[0].slice(5, 7)) - 1] : ''
+  })
+
+  const keptOn = (d: string) => live.filter((h) => checks[h.id]?.has(d)).length
+  const level = (d: string) => {
+    if (habit) return checks[habit.id]?.has(d) ? 4 : 0
+    if (!live.length) return 0
+    const r = keptOn(d) / live.length
+    return r === 0 ? 0 : r < 0.34 ? 1 : r < 0.67 ? 2 : r < 1 ? 3 : 4
+  }
+  const sel = habit ? checks[habit.id] ?? new Set<string>() : undefined
+  const kept = habit ? yearDays.filter((d) => sel!.has(d)).length : yearDays.filter((d) => live.length && keptOn(d) === live.length).length
+  const checkIns = yearDays.reduce((n, d) => n + keptOn(d), 0)
+
+  return (
+    <div className="habit-year">
+      <div className="chip-row" role="radiogroup" aria-label="Which habit">
+        <button role="radio" aria-checked={!habit} className={`btn sm ${!habit ? 'primary' : ''}`} onClick={() => setPick('all')}>All habits</button>
+        {live.map((h) => (
+          <button key={h.id} role="radio" aria-checked={pick === h.id} className={`btn sm ${pick === h.id ? 'primary' : ''}`} onClick={() => setPick(h.id)}>
+            <Icon name={h.icon ?? 'check_circle'} size="sm" /> {h.name}
+          </button>
+        ))}
+      </div>
+
+      <div className="summary year-stats">
+        {habit ? (
+          <>
+            <Metric label="Days kept" value={<>{kept}<small> / 365</small></>} note={`${Math.round((kept / 365) * 100)}% of the year`} />
+            <Metric label="Streak now" value={<>{currentStreak(sel!, today)}<small> days</small></>} />
+            <Metric label="Best streak" value={<>{bestStreak(sel!)}<small> days</small></>} />
+          </>
+        ) : (
+          <>
+            <Metric label="Perfect days" value={kept} note="Every habit kept" />
+            <Metric label="Check-ins" value={checkIns} note="last 12 months" />
+            <Metric label="Days with any" value={yearDays.filter((d) => keptOn(d) > 0).length} />
+          </>
+        )}
+      </div>
+
+      <div className="heat-scroll" ref={scroller}>
+        <div className="heat-months" style={{ gridTemplateColumns: `repeat(${weeks}, var(--cell))` }} aria-hidden>
+          {labels.map((l, i) => <span key={i}>{l}</span>)}
+        </div>
+        <div className="heat-body">
+          <div className="heat-wd" aria-hidden><span>Mon</span><span /><span>Wed</span><span /><span>Fri</span><span /><span /></div>
+          <div className={`heat ${habit ? 'one' : ''}`} style={{ gridTemplateColumns: `repeat(${weeks}, var(--cell))` }} role="grid" aria-label={habit ? `${habit.name}, last 12 months` : 'All habits, last 12 months'}>
+            {days.map((d) => {
+              const before = d < addDays(today, -364)
+              const n = keptOn(d)
+              const tip = `${formatDate(d)} · ${habit ? (sel!.has(d) ? 'kept' : 'not kept') : `${n} of ${live.length} kept`}`
+              return habit && !before ? (
+                <button key={d} className={`heat-cell l${level(d)} ${d === today ? 'today' : ''}`} title={tip} aria-label={tip} aria-pressed={sel!.has(d)} onClick={() => toggle(habit.id, d)} />
+              ) : (
+                <span key={d} className={`heat-cell l${before ? 'x' : level(d)} ${d === today ? 'today' : ''}`} title={before ? undefined : tip} />
+              )
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="heat-legend" aria-hidden>
+        {habit ? (
+          <>
+            <span><i className="heat-cell l0" /> Missed</span>
+            <span><i className="heat-cell l4" /> Kept · tap a day to change it</span>
+          </>
+        ) : (
+          <>
+            Less <i className="heat-cell l0" /><i className="heat-cell l1" /><i className="heat-cell l2" /><i className="heat-cell l3" /><i className="heat-cell l4" /> All kept
+          </>
+        )}
+      </div>
+
+      {!habit && live.length > 1 && (
+        <ul className="year-bars">
+          {live
+            .map((h) => ({ h, n: yearDays.filter((d) => checks[h.id]?.has(d)).length }))
+            .sort((a, b) => b.n - a.n)
+            .map(({ h, n }) => (
+              <li key={h.id}>
+                <button className="year-bar" onClick={() => setPick(h.id)}>
+                  <span className="nm"><Icon name={h.icon ?? 'check_circle'} size="sm" /> {h.name}</span>
+                  <span className="bar"><i style={{ width: `${(n / 365) * 100}%` }} /></span>
+                  <span className="num">{n} <small>days</small></span>
+                </button>
+              </li>
+            ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -248,7 +404,16 @@ function Races() {
       {!races.length && <p className="hint">No races yet. Add a 5K, a triathlon, a competition: anything with a date to train for, and see the countdown here.</p>}
       <div className="race-grid">
         {sorted.map((r) => (
-          <RaceCard key={r.id} race={r} onChange={(p) => patch(r.id, p)} onRemove={() => setRaces(races.filter((x) => x.id !== r.id))} />
+          <RaceCard
+            key={r.id}
+            race={r}
+            onChange={(p) => patch(r.id, p)}
+            onRemove={() => {
+              const before = races
+              setRaces(races.filter((x) => x.id !== r.id))
+              showToast({ text: `Removed ${r.name}`, actions: [{ label: 'Undo', run: () => setRaces(before) }] })
+            }}
+          />
         ))}
       </div>
     </section>
@@ -275,7 +440,7 @@ function RaceCard({ race: r, onChange, onRemove }: { race: Race; onChange: (p: P
           <DraftField value={r.name} onSave={(name) => name && onChange({ name })} />
         </div>
         {onRemove && (
-          <button className="btn ghost sm icon" onClick={() => confirm(`Remove ${r.name}?`) && onRemove()} aria-label={`Remove ${r.name}`}>
+          <button className="btn ghost sm icon" onClick={onRemove} aria-label={`Remove ${r.name}`}>
             <Icon name="close" size="sm" />
           </button>
         )}
@@ -284,7 +449,7 @@ function RaceCard({ race: r, onChange, onRemove }: { race: Race; onChange: (p: P
       <div className="race-fields">
         <label className="field">
           <span>Date</span>
-          <input type="date" className="input sm" value={r.date ?? ''} onChange={(e) => onChange({ date: e.target.value || undefined })} />
+          <DatePicker size="sm" value={r.date} onChange={(date) => onChange({ date })} aria-label="Race date" />
         </label>
         {r.kind === 'run' && (
           <label className="field">
@@ -344,8 +509,20 @@ function RaceCard({ race: r, onChange, onRemove }: { race: Race; onChange: (p: P
 
 /* ---------------- Training log ---------------- */
 
-function Training() {
+type LiftRow = { name: string; sets: string; reps: string; weight: string }
+const blankLift = (): LiftRow => ({ name: '', sets: '', reps: '', weight: '' })
+const num = (v: string) => (v ? Number(v) : undefined)
+
+/** "Squat 3×5 @ 185 lb" */
+const formatLift = (x: Exercise, unit: string) =>
+  [x.name, x.sets && x.reps ? `${x.sets}×${x.reps}` : x.sets ? `${x.sets} sets` : x.reps ? `${x.reps} reps` : '', x.weight ? `@ ${x.weight} ${unit}` : '']
+    .filter(Boolean)
+    .join(' ')
+
+function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: string) => string[] }) {
   const { workouts, loading, error, add, remove } = useWorkouts()
+  const [unit, setUnit] = useSetting<'lb' | 'kg'>('health:weight-unit', 'lb')
+  const [lifts, setLifts] = useState<LiftRow[]>([blankLift()])
   const today = todayISO()
   const [form, setForm] = useState<{ day: string; sport: Sport; minutes: string; distance: string; notes: string }>({
     day: today,
@@ -366,14 +543,24 @@ function Training() {
   }).filter((t) => t.sessions)
   const yearCount = workouts.filter((w) => inLast12Months(w.day)).length
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     const minutes = form.minutes ? Math.round(Number(form.minutes)) : undefined
     const distance = form.distance ? Number(form.distance) : undefined
-    if (!minutes && !distance && !form.notes.trim()) return
-    add({ day: form.day || today, sport: form.sport, minutes, distance, notes: form.notes.trim() || undefined })
+    const exercises: Exercise[] =
+      form.sport === 'lift'
+        ? lifts.filter((l) => l.name.trim()).map((l) => ({ name: l.name.trim(), sets: num(l.sets), reps: num(l.reps), weight: num(l.weight) }))
+        : []
+    if (!minutes && !distance && !form.notes.trim() && !exercises.length) return
+    const day = form.day || today
+    const saved = await add({ day, sport: form.sport, minutes, distance, notes: form.notes.trim() || undefined, exercises })
+    if (!saved) return
+    const kept = keepForWorkout(form.sport, day)
+    showToast({ text: `Logged ${sportInfo.label.toLowerCase()}${kept.length ? ` · kept ${kept.join(', ')}` : ''}` })
     setForm({ ...form, minutes: '', distance: '', notes: '' })
+    setLifts([blankLift()])
   }
+  const setLift = (i: number, p: Partial<LiftRow>) => setLifts(lifts.map((l, j) => (j === i ? { ...l, ...p } : l)))
 
   return (
     <div className="grid-2">
@@ -394,7 +581,7 @@ function Training() {
           <div className="log-fields">
             <label className="field">
               <span>Day</span>
-              <input type="date" className="input sm" value={form.day} onChange={(e) => setForm({ ...form, day: e.target.value })} />
+              <DatePicker size="sm" value={form.day} max={today} clearable={false} onChange={(day) => setForm({ ...form, day: day ?? today })} aria-label="Day" />
             </label>
             <label className="field">
               <span>Minutes</span>
@@ -411,6 +598,36 @@ function Training() {
               <input className="input sm" placeholder={form.sport === 'lift' ? 'Push day, legs…' : 'Easy, tempo, long…'} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </label>
           </div>
+          {form.sport === 'lift' && (
+            <div className="lift-rows">
+              <div className="lift-head">
+                <span>Exercise</span>
+                <span>Sets</span>
+                <span>Reps</span>
+                <span>
+                  Weight{' '}
+                  <button type="button" className="unit-flip" onClick={() => setUnit(unit === 'lb' ? 'kg' : 'lb')} title="Switch between pounds and kilograms">
+                    {unit}
+                  </button>
+                </span>
+                <span />
+              </div>
+              {lifts.map((l, i) => (
+                <div className="lift-row" key={i}>
+                  <input className="input sm" placeholder={i ? 'Next exercise' : 'Squat, bench press…'} value={l.name} onChange={(e) => setLift(i, { name: e.target.value })} aria-label={`Exercise ${i + 1}`} />
+                  <input className="input sm" inputMode="numeric" value={l.sets} onChange={(e) => setLift(i, { sets: e.target.value.replace(/[^\d]/g, '') })} aria-label={`Sets for exercise ${i + 1}`} />
+                  <input className="input sm" inputMode="numeric" value={l.reps} onChange={(e) => setLift(i, { reps: e.target.value.replace(/[^\d]/g, '') })} aria-label={`Reps for exercise ${i + 1}`} />
+                  <input className="input sm" inputMode="decimal" value={l.weight} onChange={(e) => setLift(i, { weight: e.target.value.replace(/[^\d.]/g, '') })} aria-label={`Weight for exercise ${i + 1}, ${unit}`} />
+                  <button type="button" className="btn ghost sm icon" disabled={lifts.length === 1} onClick={() => setLifts(lifts.filter((_, j) => j !== i))} aria-label={`Remove exercise ${i + 1}`}>
+                    <Icon name="close" size="sm" />
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="btn ghost sm" onClick={() => setLifts([...lifts, blankLift()])}>
+                <Icon name="add" size="sm" /> Another exercise
+              </button>
+            </div>
+          )}
           <button className="btn primary sm" type="submit"><Icon name="add" size="sm" /> Log {sportInfo.label.toLowerCase()}</button>
         </form>
 
@@ -457,8 +674,13 @@ function Training() {
                       {pace}
                       {w.notes ? ` · ${w.notes}` : ''}
                     </small>
+                    {w.exercises && (
+                      <span className="lift-list">
+                        {w.exercises.map((x, i) => <span key={i}>{formatLift(x, unit)}</span>)}
+                      </span>
+                    )}
                   </span>
-                  <button className="btn ghost sm icon x" onClick={() => remove(w.id)} aria-label={`Delete ${s.label} on ${formatDate(w.day)}`}>
+                  <button className="btn ghost sm icon x" onClick={() => remove(w, `${s.label.toLowerCase()} on ${formatDate(w.day).replace(/, \d{4}$/, '')}`)} aria-label={`Delete ${s.label} on ${formatDate(w.day)}`}>
                     <Icon name="close" size="sm" />
                   </button>
                 </li>

@@ -9,9 +9,30 @@ import { findCover, lookups } from '../../src/lib/lookup.js'
 const KINDS = ['book', 'movie', 'album', 'song'] as const
 const STATUSES = ['todo', 'active', 'done', 'dropped'] as const
 const SPORTS = ['walk', 'run', 'bike', 'swim', 'lift', 'yoga', 'other'] as const
-type Kind = (typeof KINDS)[number]
+/** A built-in list, or the id ("c-…") of a list the user made. */
+type Kind = (typeof KINDS)[number] | `c-${string}`
 
-const LIST_NAME: Record<Kind, string> = { book: 'Books', movie: 'Movies', album: 'Albums', song: 'Guitar songs' }
+const LIST_NAME: Record<(typeof KINDS)[number], string> = { book: 'Books', movie: 'Movies', album: 'Albums', song: 'Guitar songs' }
+type CustomList = { id: `c-${string}`; name: string }
+
+const listArg = z
+  .string()
+  .min(1)
+  .max(60)
+  .describe('book, movie, album or song (guitar), or the name of one of the user\'s own lists (see get_overview)')
+
+/** Built-in kinds, plus the user's own lists by id and by name. */
+async function listsFor(db: SupabaseClient) {
+  const custom = (await setting<CustomList[]>(db, 'custom_lists')) ?? []
+  const name = (k: string) => LIST_NAME[k as keyof typeof LIST_NAME] ?? custom.find((c) => c.id === k)?.name ?? k
+  const resolve = (arg: string): Kind | undefined => {
+    if ((KINDS as readonly string[]).includes(arg)) return arg as Kind
+    const q = norm(arg)
+    const alias: Record<string, Kind> = { books: 'book', movies: 'movie', films: 'movie', albums: 'album', music: 'album', songs: 'song', guitar: 'song', 'guitar songs': 'song' }
+    return alias[q] ?? custom.find((c) => c.id === arg || norm(c.name) === q)?.id
+  }
+  return { custom, name, resolve, all: [...KINDS, ...custom.map((c) => c.id)] as Kind[] }
+}
 const ITEM_COLS = 'id,kind,title,creator,status,started_on,finished_on,rating,notes,link,position'
 
 const isoDate = z
@@ -92,10 +113,11 @@ export function buildServer(db: SupabaseClient, userId: string) {
       const day = date ?? today()
       const { data, error } = await db.from('list_items').select('kind,status')
       if (error) return fail(error.message)
-      const lists = KINDS.map((k) => {
+      const L = await listsFor(db)
+      const lists = L.all.map((k) => {
           const rows = (data ?? []).filter((r) => r.kind === k)
-          if (!rows.length) return null
-          return { list: LIST_NAME[k], done: rows.filter((r) => r.status === 'done').length, inProgress: rows.filter((r) => r.status === 'active').length, total: rows.length }
+          if (!rows.length && !k.startsWith('c-')) return null
+          return { list: L.name(k), done: rows.filter((r) => r.status === 'done').length, inProgress: rows.filter((r) => r.status === 'active').length, total: rows.length }
         })
       const races = await upcoming(db, day)
       return ok({ date: day, lists: lists.filter(Boolean), habitsToday: await habitsFor(db, day), upcomingRaces: races })
@@ -106,9 +128,9 @@ export function buildServer(db: SupabaseClient, userId: string) {
     'find_items',
     {
       title: 'Find items on my lists',
-      description: "Search the user's own books, movies, albums and guitar songs. Use it to get an item's id before updating it.",
+      description: "Search the user's own books, movies, albums, guitar songs and lists they made. Use it to get an item's id before updating it.",
       inputSchema: {
-        list: z.enum(KINDS).optional().describe('Which list; omit for all'),
+        list: listArg.optional().describe('Which list; omit for all. book, movie, album, song, or the name of one of their own lists'),
         query: z.string().max(200).optional().describe('Words in the title or creator'),
         status: z.enum(STATUSES).optional().describe('todo = not started, active = in progress, done, dropped'),
         limit: z.number().int().min(1).max(100).default(25),
@@ -116,14 +138,17 @@ export function buildServer(db: SupabaseClient, userId: string) {
       annotations: { readOnlyHint: true },
     },
     async ({ list, query, status, limit }) => {
+      const L = await listsFor(db)
+      const kind = list ? L.resolve(list) : undefined
+      if (list && !kind) return fail(`No list called "${list}". Lists: ${L.all.map(L.name).join(', ')}.`)
       let q = db.from('list_items').select(ITEM_COLS).order('kind').order('position')
-      if (list) q = q.eq('kind', list)
+      if (kind) q = q.eq('kind', kind)
       if (status) q = q.eq('status', status)
       const { data, error } = await q
       if (error) return fail(error.message)
       const words = norm(query).split(' ').filter(Boolean)
       const rows = (data as Row[]).filter((r) => words.every((w) => norm(`${r.title} ${r.creator}`).includes(w)))
-      return ok({ count: rows.length, items: rows.slice(0, limit).map(show) })
+      return ok({ count: rows.length, items: rows.slice(0, limit).map((r) => ({ ...show(r), list: L.name(r.kind) })) })
     },
   )
 
@@ -131,8 +156,8 @@ export function buildServer(db: SupabaseClient, userId: string) {
     'search_catalog',
     {
       title: 'Look up a title',
-      description: 'Search public catalogs (Open Library, Wikipedia, Apple Music) for a book, movie or album, to get the exact title, creator and year before adding it.',
-      inputSchema: { list: z.enum(['book', 'movie', 'album']), query: z.string().min(1).max(200) },
+      description: 'Search public catalogs (Open Library, Wikipedia, Apple Music) for a book, movie, album or song, to get the exact title, creator and year before adding it.',
+      inputSchema: { list: z.enum(['book', 'movie', 'album', 'song']), query: z.string().min(1).max(200) },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async ({ list, query }) => {
@@ -151,22 +176,25 @@ export function buildServer(db: SupabaseClient, userId: string) {
     {
       title: 'Add to a list',
       description:
-        'Add a book, movie, album or guitar song to one of the user\'s lists. For a movie, a year in parentheses helps find the right poster, e.g. "Heat (1995)". Skips titles already on the list.',
+        'Add a book, movie, album or guitar song, or an entry on one of the user\'s own lists. For a movie, a year in parentheses helps find the right poster, e.g. "Heat (1995)". Skips titles already on the list.',
       inputSchema: {
-        list: z.enum(KINDS),
+        list: listArg,
         title: z.string().min(1).max(500),
         creator: z.string().max(300).optional().describe('Author, director or artist'),
         status: z.enum(STATUSES).default('todo'),
       },
     },
-    async ({ list, title, creator, status }) => {
+    async ({ list: listName, title, creator, status }) => {
+      const L = await listsFor(db)
+      const list = L.resolve(listName)
+      if (!list) return fail(`No list called "${listName}". Lists: ${L.all.map(L.name).join(', ')}. New lists are made in the app.`)
       const { data, error } = await db.from('list_items').select('title,position').eq('kind', list)
       if (error) return fail(error.message)
       const t = norm(title.replace(/\s*\(\d{4}\)\s*$/, ''))
       const dup = (data ?? []).find((r) => norm(r.title.replace(/\s*\(\d{4}\)\s*$/, '')) === t)
-      if (dup) return ok({ added: false, reason: `"${dup.title}" is already on the ${LIST_NAME[list]} list.` })
+      if (dup) return ok({ added: false, reason: `"${dup.title}" is already on the ${L.name(list)} list.` })
       let image: string | undefined
-      if (list !== 'song') image = await findCover(list, title, creator, AbortSignal.timeout(5000)).catch(() => undefined)
+      if (lookups[list]) image = await findCover(list, title, creator, AbortSignal.timeout(5000)).catch(() => undefined)
       const position = (data ?? []).reduce((m, r) => Math.max(m, r.position), -1) + 1
       const row = {
         kind: list,
@@ -180,7 +208,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
       }
       const res = await db.from('list_items').insert(row).select(ITEM_COLS).single()
       if (res.error) return fail(res.error.message)
-      return ok({ added: true, list: LIST_NAME[list], item: show(res.data as Row), cover: image ? 'found' : 'none yet' })
+      return ok({ added: true, list: L.name(list), item: show(res.data as Row), cover: image ? 'found' : lookups[list] ? 'none yet' : undefined })
     },
   )
 
@@ -271,23 +299,44 @@ export function buildServer(db: SupabaseClient, userId: string) {
     'log_workout',
     {
       title: 'Log a workout',
-      description: 'Record a training session: sport, minutes, and optional distance in miles.',
+      description:
+        'Record a training session: sport, minutes, optional distance in miles, and for lifting the exercises with sets, reps and weight. Habits the user linked to that sport (or to any workout) are ticked for the day.',
       inputSchema: {
         sport: z.enum(SPORTS),
-        minutes: z.number().int().min(1).max(1440),
+        minutes: z.number().int().min(1).max(1440).optional(),
         distance_mi: z.number().min(0).max(99999).optional().describe('Miles (for a swim, convert yards or meters to miles)'),
+        exercises: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(80),
+              sets: z.number().int().min(1).max(100).optional(),
+              reps: z.number().int().min(1).max(1000).optional(),
+              weight: z.number().min(0).max(5000).optional().describe("In the user's unit (lb unless they say kg)"),
+            }),
+          )
+          .max(30)
+          .optional(),
         notes: z.string().max(2000).optional(),
         date: isoDate.optional(),
       },
     },
-    async ({ sport, minutes, distance_mi, notes, date }) => {
+    async ({ sport, minutes, distance_mi, exercises, notes, date }) => {
+      if (!minutes && !distance_mi && !exercises?.length) return fail('Give minutes, a distance or the exercises.')
+      const day = date ?? today()
       const res = await db
         .from('workouts')
-        .insert({ day: date ?? today(), sport, minutes, distance: distance_mi ?? null, notes: notes ?? null })
-        .select('id,day,sport,minutes,distance,notes')
+        .insert({ day, sport, minutes: minutes ?? null, distance: distance_mi ?? null, notes: notes ?? null, exercises: exercises?.length ? exercises : null })
+        .select('id,day,sport,minutes,distance,notes,exercises')
         .single()
       if (res.error) return fail(res.error.message)
-      return ok({ logged: res.data })
+      const linked = await db.from('habits').select('id,name').eq('archived', false).in('workout', ['any', sport])
+      const kept = linked.data ?? []
+      if (kept.length) {
+        await db
+          .from('habit_checks')
+          .upsert(kept.map((h) => ({ user_id: userId, habit_id: h.id, day })), { onConflict: 'user_id,habit_id,day', ignoreDuplicates: true })
+      }
+      return ok({ logged: res.data, habitsKept: kept.map((h) => h.name) })
     },
   )
 
@@ -303,7 +352,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
       const end = date ?? today()
       const { data, error } = await db
         .from('workouts')
-        .select('day,sport,minutes,distance,notes')
+        .select('day,sport,minutes,distance,notes,exercises')
         .gte('day', addDays(end, -(days - 1)))
         .lte('day', end)
         .order('day', { ascending: false })
@@ -312,7 +361,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
       for (const w of data ?? []) {
         const t = (totals[w.sport] ??= { sessions: 0, minutes: 0, miles: 0 })
         t.sessions++
-        t.minutes += w.minutes
+        t.minutes += w.minutes ?? 0
         t.miles = Math.round((t.miles + Number(w.distance ?? 0)) * 100) / 100
       }
       return ok({ from: addDays(end, -(days - 1)), to: end, totals, workouts: data })

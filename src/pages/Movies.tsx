@@ -18,7 +18,7 @@ export default function Movies() {
         ],
         doneVerb: 'Watched',
         seed: movieSeed,
-        seedLabel: 'Load the starter watch list',
+        seedLabel: 'Films to watch: ideas',
         review: { site: 'Rotten Tomatoes', url: (t) => `https://www.rottentomatoes.com/search?search=${encodeURIComponent(t)}` },
         allowRandomPick: true,
       }}

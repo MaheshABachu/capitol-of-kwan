@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Sport } from './health'
 import { supabase } from './supabase'
+import { deleteWithUndo, isPendingDelete } from './undo'
 
-export type Kind = 'book' | 'movie' | 'album' | 'song'
+/** Built-in lists, or a list someone made themselves (its id, "c-…"). */
+export type Kind = 'book' | 'movie' | 'album' | 'song' | `c-${string}`
 export type ItemStatus = 'todo' | 'active' | 'done' | 'dropped'
 
 export type Item = {
@@ -93,7 +95,7 @@ export function useListItems(kind: Kind) {
       .eq('kind', kind)
       .order('position')
       .order('created_at')
-    if (check(res)) setItems((res.data as ItemRow[]).map(fromRow))
+    if (check(res)) setItems((res.data as ItemRow[]).map(fromRow).filter((i) => !isPendingDelete(i.id)))
     setLoading(false)
   }, [kind, check])
 
@@ -125,17 +127,27 @@ export function useListItems(kind: Kind) {
         .from('list_items')
         .insert(rows)
         .select(ITEM_COLS)
-      if (check(res)) setItems((prev) => [...prev, ...(res.data as ItemRow[]).map(fromRow)])
+      if (!check(res)) return []
+      const added = (res.data as ItemRow[]).map(fromRow)
+      setItems((prev) => [...prev, ...added])
+      return added
     },
     [items, kind, check],
   )
 
+  /** Removes at once, with Undo; the delete is sent when the message goes away. */
   const remove = useCallback(
-    async (id: string) => {
-      setItems((prev) => prev.filter((i) => i.id !== id))
-      const res = await supabase.from('list_items').delete().eq('id', id)
-      if (!check(res)) load()
-    },
+    (item: Item) =>
+      deleteWithUndo({
+        id: item.id,
+        text: `Removed “${item.title}”`,
+        hide: () => setItems((prev) => prev.filter((i) => i.id !== item.id)),
+        restore: () => setItems((prev) => [...prev, item].sort((a, b) => a.position - b.position)),
+        commit: async () => {
+          const res = await supabase.from('list_items').delete().eq('id', item.id)
+          if (!check(res)) load()
+        },
+      }),
     [check, load],
   )
 
@@ -146,6 +158,8 @@ export function useListItems(kind: Kind) {
 export function useSetting<T>(key: string, fallback: T) {
   const [value, setValue] = useState<T>(fallback)
   const [loading, setLoading] = useState(true)
+  /** Whether this person has ever saved the setting (false = still on the default). */
+  const [saved, setSaved] = useState(false)
   const { error, check } = useErrors()
 
   useEffect(() => {
@@ -157,7 +171,10 @@ export function useSetting<T>(key: string, fallback: T) {
       .maybeSingle()
       .then((res) => {
         if (!alive) return
-        if (check(res) && res.data) setValue(res.data.value as T)
+        if (check(res) && res.data) {
+          setValue(res.data.value as T)
+          setSaved(true)
+        }
         setLoading(false)
       })
     return () => {
@@ -170,6 +187,7 @@ export function useSetting<T>(key: string, fallback: T) {
   const save = useCallback(
     async (next: T) => {
       setValue(next)
+      setSaved(true)
       const { data } = await supabase.auth.getUser()
       if (!data.user) return
       check(await supabase.from('user_settings').upsert({ user_id: data.user.id, key, value: next }))
@@ -177,7 +195,7 @@ export function useSetting<T>(key: string, fallback: T) {
     [key, check],
   )
 
-  return [value, save, { loading, error }] as const
+  return [value, save, { loading, error, saved }] as const
 }
 
 /** Bible chapters read: key "Book:chapter" -> date read. */
@@ -278,7 +296,8 @@ export function useFastDays() {
 
 /* ---------------- Trips ---------------- */
 
-export type TripKind = 'trip' | 'event'
+/** What kind of event. 'event' is the catch-all ("Other"). See EVENT_TYPES in lib/trips.ts. */
+export type TripKind = 'trip' | 'concert' | 'sports' | 'show' | 'festival' | 'party' | 'birthday' | 'holiday' | 'event'
 export type TripStatus = 'idea' | 'planned' | 'booked' | 'done' | 'cancelled'
 
 export type Trip = {
@@ -341,7 +360,7 @@ export function useTrips() {
 
   const load = useCallback(async () => {
     const res = await supabase.from('trips').select(TRIP_COLS).order('start_on', { nullsFirst: false })
-    if (check(res)) setTrips((res.data as TripRow[]).map(tripFromRow))
+    if (check(res)) setTrips((res.data as TripRow[]).map(tripFromRow).filter((t) => !isPendingDelete(t.id)))
     setLoading(false)
   }, [check])
 
@@ -367,11 +386,17 @@ export function useTrips() {
   )
 
   const remove = useCallback(
-    async (id: string) => {
-      setTrips((prev) => prev.filter((t) => t.id !== id))
-      const res = await supabase.from('trips').delete().eq('id', id)
-      if (!check(res)) load()
-    },
+    (trip: Trip) =>
+      deleteWithUndo({
+        id: trip.id,
+        text: `Removed “${trip.title}”`,
+        hide: () => setTrips((prev) => prev.filter((t) => t.id !== trip.id)),
+        restore: () => setTrips((prev) => [...prev, trip].sort(byStart)),
+        commit: async () => {
+          const res = await supabase.from('trips').delete().eq('id', trip.id)
+          if (!check(res)) load()
+        },
+      }),
     [check, load],
   )
 
@@ -380,12 +405,22 @@ export function useTrips() {
 
 /* ---------------- Habits ---------------- */
 
-export type Habit = { id: string; name: string; icon?: string; position: number; archived: boolean }
+/** Which logged workouts keep a habit automatically: one sport, or any workout. */
+export type HabitWorkout = Sport | 'any'
 
-type HabitRow = { id: string; name: string; icon: string | null; position: number; archived: boolean }
+export type Habit = { id: string; name: string; icon?: string; position: number; archived: boolean; workout?: HabitWorkout }
 
-const HABIT_COLS = 'id,name,icon,position,archived'
-const habitFromRow = (r: HabitRow): Habit => ({ id: r.id, name: r.name, icon: r.icon ?? undefined, position: r.position, archived: r.archived })
+type HabitRow = { id: string; name: string; icon: string | null; position: number; archived: boolean; workout: HabitWorkout | null }
+
+const HABIT_COLS = 'id,name,icon,position,archived,workout'
+const habitFromRow = (r: HabitRow): Habit => ({
+  id: r.id,
+  name: r.name,
+  icon: r.icon ?? undefined,
+  position: r.position,
+  archived: r.archived,
+  workout: r.workout ?? undefined,
+})
 
 /** Habits plus every day each was kept: checks[habitId] = set of ISO days. */
 export function useHabits() {
@@ -396,7 +431,7 @@ export function useHabits() {
 
   const load = useCallback(async () => {
     const res = await supabase.from('habits').select(HABIT_COLS).order('position').order('created_at')
-    if (check(res)) setHabits((res.data as HabitRow[]).map(habitFromRow))
+    if (check(res)) setHabits((res.data as HabitRow[]).map(habitFromRow).filter((h) => !isPendingDelete(h.id)))
     const all: { habit_id: string; day: string }[] = []
     for (let from = 0; ; from += 1000) {
       const page = await supabase.from('habit_checks').select('habit_id,day').order('day').range(from, from + 999)
@@ -415,11 +450,11 @@ export function useHabits() {
   }, [load])
 
   const add = useCallback(
-    async (entries: { name: string; icon?: string }[]) => {
+    async (entries: { name: string; icon?: string; workout?: HabitWorkout }[]) => {
       const start = habits.reduce((m, h) => Math.max(m, h.position), -1) + 1
       const res = await supabase
         .from('habits')
-        .insert(entries.map((e, i) => ({ name: e.name, icon: e.icon ?? null, position: start + i })))
+        .insert(entries.map((e, i) => ({ name: e.name, icon: e.icon ?? null, workout: e.workout ?? null, position: start + i })))
         .select(HABIT_COLS)
       if (check(res)) setHabits((prev) => [...prev, ...(res.data as HabitRow[]).map(habitFromRow)])
     },
@@ -431,24 +466,31 @@ export function useHabits() {
       setHabits((prev) => prev.map((h) => (h.id === id ? { ...h, ...patch } : h)).sort((a, b) => a.position - b.position))
       const row: Record<string, unknown> = { ...patch }
       if ('icon' in patch) row.icon = patch.icon ?? null
+      if ('workout' in patch) row.workout = patch.workout ?? null
       const res = await supabase.from('habits').update(row).eq('id', id)
       if (!check(res)) load()
     },
     [check, load],
   )
 
+  /** Deletes with Undo; its check-ins come back too, since nothing is deleted until the message goes. */
   const remove = useCallback(
-    async (id: string) => {
-      setHabits((prev) => prev.filter((h) => h.id !== id))
-      const res = await supabase.from('habits').delete().eq('id', id)
-      if (!check(res)) load()
-    },
+    (habit: Habit) =>
+      deleteWithUndo({
+        id: habit.id,
+        text: `Deleted “${habit.name}”`,
+        hide: () => setHabits((prev) => prev.filter((h) => h.id !== habit.id)),
+        restore: () => setHabits((prev) => [...prev, habit].sort((a, b) => a.position - b.position)),
+        commit: async () => {
+          const res = await supabase.from('habits').delete().eq('id', habit.id)
+          if (!check(res)) load()
+        },
+      }),
     [check, load],
   )
 
-  const toggle = useCallback(
-    async (habitId: string, day: string) => {
-      const on = !checks[habitId]?.has(day)
+  const setKept = useCallback(
+    async (habitId: string, day: string, on: boolean) => {
       setChecks((prev) => {
         const s = new Set(prev[habitId])
         if (on) s.add(day)
@@ -462,19 +504,42 @@ export function useHabits() {
         : await supabase.from('habit_checks').delete().eq('habit_id', habitId).eq('day', day)
       if (!check(res)) load()
     },
-    [checks, check, load],
+    [check, load],
   )
 
-  return { habits, checks, loading, error, clearError: () => setError(null), add, update, remove, toggle }
+  const toggle = useCallback((habitId: string, day: string) => setKept(habitId, day, !checks[habitId]?.has(day)), [checks, setKept])
+
+  /** A workout was logged: keep every habit linked to that sport (or to any workout) for that day. Returns their names. */
+  const keepForWorkout = useCallback(
+    (sport: Sport, day: string) => {
+      const linked = habits.filter((h) => !h.archived && (h.workout === 'any' || h.workout === sport) && !checks[h.id]?.has(day))
+      for (const h of linked) setKept(h.id, day, true)
+      return linked.map((h) => h.name)
+    },
+    [habits, checks, setKept],
+  )
+
+  return { habits, checks, loading, error, clearError: () => setError(null), add, update, remove, toggle, keepForWorkout }
 }
 
 /* ---------------- Workouts ---------------- */
 
-export type Workout = { id: string; day: string; sport: Sport; minutes?: number; distance?: number; notes?: string }
+/** One lift in a gym session. Weight is in the unit the person chose (lb or kg). */
+export type Exercise = { name: string; sets?: number; reps?: number; weight?: number }
 
-type WorkoutRow = { id: string; day: string; sport: Sport; minutes: number | null; distance: number | string | null; notes: string | null }
+export type Workout = { id: string; day: string; sport: Sport; minutes?: number; distance?: number; notes?: string; exercises?: Exercise[] }
 
-const WORKOUT_COLS = 'id,day,sport,minutes,distance,notes'
+type WorkoutRow = {
+  id: string
+  day: string
+  sport: Sport
+  minutes: number | null
+  distance: number | string | null
+  notes: string | null
+  exercises: Exercise[] | null
+}
+
+const WORKOUT_COLS = 'id,day,sport,minutes,distance,notes,exercises'
 const workoutFromRow = (r: WorkoutRow): Workout => ({
   id: r.id,
   day: r.day,
@@ -482,6 +547,7 @@ const workoutFromRow = (r: WorkoutRow): Workout => ({
   minutes: r.minutes ?? undefined,
   distance: r.distance == null ? undefined : Number(r.distance),
   notes: r.notes ?? undefined,
+  exercises: r.exercises?.length ? r.exercises : undefined,
 })
 const byDayDesc = (a: Workout, b: Workout) => b.day.localeCompare(a.day)
 
@@ -492,7 +558,7 @@ export function useWorkouts() {
 
   const load = useCallback(async () => {
     const res = await supabase.from('workouts').select(WORKOUT_COLS).order('day', { ascending: false }).order('created_at', { ascending: false }).limit(2000)
-    if (check(res)) setWorkouts((res.data as WorkoutRow[]).map(workoutFromRow))
+    if (check(res)) setWorkouts((res.data as WorkoutRow[]).map(workoutFromRow).filter((w) => !isPendingDelete(w.id)))
     setLoading(false)
   }, [check])
 
@@ -504,19 +570,33 @@ export function useWorkouts() {
     async (w: Omit<Workout, 'id'>) => {
       const res = await supabase
         .from('workouts')
-        .insert({ day: w.day, sport: w.sport, minutes: w.minutes ?? null, distance: w.distance ?? null, notes: w.notes ?? null })
+        .insert({
+          day: w.day,
+          sport: w.sport,
+          minutes: w.minutes ?? null,
+          distance: w.distance ?? null,
+          notes: w.notes ?? null,
+          exercises: w.exercises?.length ? w.exercises : null,
+        })
         .select(WORKOUT_COLS)
       if (check(res)) setWorkouts((prev) => [...(res.data as WorkoutRow[]).map(workoutFromRow), ...prev].sort(byDayDesc))
+      return !res.error
     },
     [check],
   )
 
   const remove = useCallback(
-    async (id: string) => {
-      setWorkouts((prev) => prev.filter((w) => w.id !== id))
-      const res = await supabase.from('workouts').delete().eq('id', id)
-      if (!check(res)) load()
-    },
+    (w: Workout, label: string) =>
+      deleteWithUndo({
+        id: w.id,
+        text: `Deleted ${label}`,
+        hide: () => setWorkouts((prev) => prev.filter((x) => x.id !== w.id)),
+        restore: () => setWorkouts((prev) => [...prev, w].sort(byDayDesc)),
+        commit: async () => {
+          const res = await supabase.from('workouts').delete().eq('id', w.id)
+          if (!check(res)) load()
+        },
+      }),
     [check, load],
   )
 

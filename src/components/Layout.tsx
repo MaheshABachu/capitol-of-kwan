@@ -2,15 +2,17 @@ import { useEffect, useRef } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { trackers } from '../data/trackers'
 import { signOut, useAuth } from '../lib/auth'
-import { useHidden } from '../lib/prefs'
+import { useCustomLists, useHidden } from '../lib/prefs'
 import { useTheme } from '../lib/theme'
 import Icon from './Icon'
+import Toaster from './Toaster'
 
 export default function Layout() {
   const { session } = useAuth()
   const [theme, toggleTheme] = useTheme()
   const dark = theme === 'dark'
-  const { isShown } = useHidden()
+  const { isShown, loading: prefsLoading } = useHidden()
+  const { lists } = useCustomLists()
   const { pathname } = useLocation()
   const navRef = useRef<HTMLElement>(null)
   // On phones the nav is a sideways strip: keep the current page's tab in view.
@@ -18,7 +20,8 @@ export default function Layout() {
     navRef.current?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest', inline: 'center' })
     window.scrollTo(0, 0) // a new page starts at its top
   }, [pathname])
-  const ready = trackers.filter((t) => t.ready && (!session || isShown(`tracker:${t.slug}`)))
+  // Signed out: show every section as a preview. Signed in: only the ones added (once known).
+  const ready = trackers.filter((t) => t.ready && (!session || (!prefsLoading && isShown(`tracker:${t.slug}`))))
   const soon = trackers.filter((t) => !t.ready)
   const nav = ({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`
 
@@ -37,7 +40,7 @@ export default function Layout() {
           <Icon name="space_dashboard" /> {session ? 'Overview' : 'Home'}
         </NavLink>
 
-        <div className="nav-section">Trackers</div>
+        <div className="nav-section">{session ? 'Your sections' : 'Sections'}</div>
         {ready.map((t) => (
           <NavLink key={t.slug} to={`/${t.slug}`} className={nav}>
             <Icon name={t.icon} /> {t.name}
@@ -48,6 +51,17 @@ export default function Layout() {
             <Icon name={t.icon} /> {t.name} <span className="soon-tag">Soon</span>
           </NavLink>
         ))}
+        {session &&
+          lists.map((l) => (
+            <NavLink key={l.id} to={`/list/${l.id}`} className={nav}>
+              <Icon name={l.icon} /> {l.name}
+            </NavLink>
+          ))}
+        {session && (
+          <NavLink to="/add" className={({ isActive }) => `nav-item add-section ${isActive ? 'active' : ''}`}>
+            <Icon name="add_circle" /> Add a section
+          </NavLink>
+        )}
         {session && (
           <NavLink to="/settings" className={nav}>
             <Icon name="tune" /> Settings
@@ -89,6 +103,7 @@ export default function Layout() {
       <main className="main">
         <Outlet />
       </main>
+      <Toaster />
     </div>
   )
 }

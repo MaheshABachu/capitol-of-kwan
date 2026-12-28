@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import DraftField from '../components/DraftField'
+import DatePicker from '../components/DatePicker'
 import Icon from '../components/Icon'
 import { Metric, PageHeader, ProgressBar, Spark } from '../components/ui'
 import { booksFor, type BibleBook, type Canon } from '../data/bible'
@@ -39,7 +40,7 @@ export default function Religious() {
 /* ---------------- Bible ---------------- */
 
 function Bible() {
-  const [canon, setCanon] = useSetting<Canon>('bible:canon', 'catholic')
+  const [canon, setCanon, { loading: canonLoading, saved: canonChosen }] = useSetting<Canon>('bible:canon', 'catholic')
   const { read, loading, error, mark, unmark } = useBibleReadings()
   const [openBook, setOpenBook] = useState<string | null>(null)
 
@@ -69,6 +70,21 @@ function Bible() {
         </select>
       </div>
       {error && <div className="alert">Couldn’t save: {error}</div>}
+
+      {!canonLoading && !canonChosen && (
+        <div className="canon-ask" role="group" aria-label="Which Bible do you read?">
+          <b>Which Bible do you read?</b>
+          <span className="hint">It sets which books are on your reading plan. You can change it later from the menu above.</span>
+          <div className="chip-row">
+            <button className="btn" onClick={() => setCanon('catholic')}>
+              Catholic <small>73 books, with Tobit, Judith, Maccabees, Wisdom, Sirach, Baruch</small>
+            </button>
+            <button className="btn" onClick={() => setCanon('protestant')}>
+              Protestant <small>66 books</small>
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="summary" style={{ marginBottom: 12 }}>
         <div className="metric" style={{ minWidth: 160 }}>
@@ -183,7 +199,7 @@ function Ramadan() {
       <div className="card-head">
         <h2 className="card-title"><Icon name="dark_mode" /> Ramadan</h2>
         <span style={{ display: 'flex', gap: 6 }}>
-          <input type="date" className="input sm" style={{ width: 140 }} value={plan.start} aria-label="Ramadan begins" onChange={(e) => e.target.value && setPlan({ ...plan, start: e.target.value })} />
+          <DatePicker size="sm" value={plan.start} clearable={false} aria-label="Ramadan begins" onChange={(start) => start && setPlan({ ...plan, start })} />
           <select className="select sm" value={plan.days} aria-label="Days" onChange={(e) => setPlan({ ...plan, days: Number(e.target.value) as 29 | 30 })}>
             <option value={29}>29 days</option>
             <option value={30}>30 days</option>

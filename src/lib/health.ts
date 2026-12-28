@@ -74,14 +74,15 @@ export function upcomingRaces(races: Race[]) {
 /* ---------------- Habits ---------------- */
 
 /** Ideas offered to a new account; people pick the ones they want. */
-export const STARTER_HABITS: { name: string; icon: string }[] = [
-  { name: 'Exercise', icon: 'fitness_center' },
-  { name: 'Walk', icon: 'directions_walk' },
+// `workout`: logging that kind of workout keeps the habit for the day on its own.
+export const STARTER_HABITS: { name: string; icon: string; workout?: Sport | 'any' }[] = [
+  { name: 'Exercise', icon: 'fitness_center', workout: 'any' },
+  { name: 'Walk', icon: 'directions_walk', workout: 'walk' },
   { name: 'Read', icon: 'menu_book' },
   { name: 'Drink water', icon: 'water_drop' },
   { name: 'Sleep by 11', icon: 'bedtime' },
   { name: 'Journal', icon: 'edit_note' },
-  { name: 'Stretch', icon: 'self_improvement' },
+  { name: 'Stretch', icon: 'self_improvement', workout: 'yoga' },
   { name: 'Meditate or pray', icon: 'spa' },
   { name: 'Practice an instrument', icon: 'music_note' },
   { name: 'Learn a language', icon: 'translate' },

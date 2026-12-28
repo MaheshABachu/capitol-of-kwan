@@ -18,7 +18,7 @@ export default function Music() {
         ],
         doneVerb: 'Listened',
         seed: albumSeed,
-        seedLabel: 'Load the starter listen list',
+        seedLabel: 'Albums to hear: ideas',
         review: { site: 'Metacritic', url: (t) => `https://www.metacritic.com/search/${encodeURIComponent(t)}/` },
         allowRandomPick: true,
       }}
