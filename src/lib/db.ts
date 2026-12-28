@@ -20,6 +20,8 @@ export type Item = {
   /** Cover URL; '' means looked up and none found. */
   image?: string
   position: number
+  /** When it was added (ISO timestamp). */
+  createdAt?: string
 }
 
 type ItemRow = {
@@ -34,9 +36,10 @@ type ItemRow = {
   link: string | null
   image: string | null
   position: number
+  created_at: string
 }
 
-const ITEM_COLS = 'id,title,creator,status,started_on,finished_on,rating,notes,link,image,position'
+const ITEM_COLS = 'id,title,creator,status,started_on,finished_on,rating,notes,link,image,position,created_at'
 
 const fromRow = (r: ItemRow): Item => ({
   id: r.id,
@@ -50,6 +53,7 @@ const fromRow = (r: ItemRow): Item => ({
   link: r.link ?? undefined,
   image: r.image ?? undefined,
   position: r.position,
+  createdAt: r.created_at,
 })
 
 const toRow = (p: Partial<Item>) => {

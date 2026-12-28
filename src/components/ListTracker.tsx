@@ -26,6 +26,9 @@ export type ListConfig = {
 
 type Sort = 'list' | 'recent' | 'rating' | 'title'
 
+/** Latest thing that happened to an item: finished, started, else added. Dates and timestamps compare as ISO strings. */
+const recentKey = (i: Item) => i.finishedOn ?? i.startedOn ?? i.createdAt ?? ''
+
 const withScheme = (l?: string) => (!l ? undefined : /^https?:\/\//i.test(l) ? l : `https://${l}`)
 
 export default function ListTracker({ config }: { config: ListConfig }) {
@@ -86,18 +89,30 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   const counts: Record<string, number> = { all: items.length }
   for (const s of statuses) counts[s.id] = items.filter((i) => i.status === s.id).length
 
-  const visible = useMemo(() => {
+  const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const list = items.filter(
+    return items.filter(
       (i) =>
         (q ? true : filter === 'all' || i.status === filter) &&
         (!q || i.title.toLowerCase().includes(q) || i.creator?.toLowerCase().includes(q)),
     )
-    if (sort === 'recent') return [...list].sort((a, b) => (b.finishedOn ?? b.startedOn ?? '').localeCompare(a.finishedOn ?? a.startedOn ?? ''))
-    if (sort === 'rating') return [...list].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    if (sort === 'title') return [...list].sort((a, b) => a.title.localeCompare(b.title))
-    return list
-  }, [items, filter, query, sort])
+  }, [items, filter, query])
+
+  // A sort that can't reorder this view (nothing rated; no dates to tell apart) is greyed out.
+  const canSort: Record<Sort, boolean> = {
+    list: true,
+    recent: new Set(filtered.map(recentKey)).size > 1,
+    rating: filtered.some((i) => i.rating),
+    title: filtered.length > 1,
+  }
+  const activeSort: Sort = canSort[sort] ? sort : 'list'
+
+  const visible = useMemo(() => {
+    if (activeSort === 'recent') return [...filtered].sort((a, b) => recentKey(b).localeCompare(recentKey(a)))
+    if (activeSort === 'rating') return [...filtered].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    if (activeSort === 'title') return [...filtered].sort((a, b) => a.title.localeCompare(b.title))
+    return filtered
+  }, [filtered, activeSort])
 
   const lookup = lookups[config.kind]
   const [view, setView] = useSetting<'list' | 'grid'>(`${config.kind}:view`, 'list')
@@ -417,11 +432,11 @@ export default function ListTracker({ config }: { config: ListConfig }) {
               <button role="radio" aria-checked={grid} className={grid ? 'on' : ''} onClick={() => setView('grid')} title="Grid"><Icon name="grid_view" size="sm" /></button>
             </div>
           )}
-          <select className="select sm" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
+          <select className="select sm" value={activeSort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
             <option value="list">List order</option>
-            <option value="recent">Recent</option>
-            <option value="rating">Rating</option>
-            <option value="title">A–Z</option>
+            <option value="recent" disabled={!canSort.recent}>{canSort.recent ? 'Recent' : 'Recent (no dates here)'}</option>
+            <option value="rating" disabled={!canSort.rating}>{canSort.rating ? 'Rating' : 'Rating (none rated here)'}</option>
+            <option value="title" disabled={!canSort.title}>A–Z</option>
           </select>
         </div>
       </div>
