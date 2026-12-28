@@ -73,11 +73,11 @@ function Bible() {
           <>
             <span className="label">Next</span>
             <span className="ref">{next.book} {next.chapter}</span>
-            <button className="btn sm primary" disabled={loading} onClick={() => mark(nextUnread(1), todayISO())}>
+            <button className="btn sm primary" data-celebrate disabled={loading} onClick={() => mark(nextUnread(1), todayISO())}>
               <Icon name="check" size="sm" /> Read
             </button>
             {[3, 4].map((n) => (
-              <button key={n} className="btn sm" disabled={loading} onClick={() => mark(nextUnread(n), todayISO())}>+{n}</button>
+              <button key={n} className="btn sm" data-celebrate disabled={loading} onClick={() => mark(nextUnread(n), todayISO())}>+{n}</button>
             ))}
           </>
         ) : (

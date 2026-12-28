@@ -296,6 +296,27 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .row { border-top: 1px solid var(--border); }
 .row:first-child { border-top: none; }
 .row.flash { animation: flash 1.6s ease; }
+
+/* Completion animation (src/lib/celebrate.ts): the control pops, sparks burst out. */
+.celebrate-pop { animation: celebrate-pop 0.42s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes celebrate-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.28); box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 45%, transparent); }
+  100% { transform: scale(1); box-shadow: 0 0 0 10px transparent; }
+}
+.celebrate-burst { position: fixed; z-index: 1000; width: 0; height: 0; pointer-events: none; }
+.celebrate-burst i {
+  position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%;
+  animation: celebrate-spark 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+@keyframes celebrate-spark {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebrate-pop { animation-duration: 0.01s; }
+}
 @keyframes flash { 0%, 40% { background: var(--accent-soft); } 100% { background: transparent; } }
 .row-main {
   display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px;

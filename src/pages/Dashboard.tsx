@@ -108,7 +108,7 @@ function ListTile({
           {active.slice(0, 3).map((it) => (
             <li key={it.id} className="mini-row">
               <span className="mini-title">{it.title}{it.creator && <small>{it.creator}</small>}</span>
-              <button className="btn sm good" onClick={() => setStatus(it, 'done')} title={`Mark ${doneVerb.toLowerCase()}`}>
+              <button className="btn sm good" data-celebrate onClick={() => setStatus(it, 'done')} title={`Mark ${doneVerb.toLowerCase()}`}>
                 <Icon name="check" size="sm" /> {doneVerb}
               </button>
             </li>
@@ -125,7 +125,7 @@ function ListTile({
           {mode === 'active' ? (
             <button className="btn sm accent" onClick={() => setStatus(pick, 'active')}>{startVerb}</button>
           ) : (
-            <button className="btn sm good" onClick={() => setStatus(pick, 'done')}><Icon name="check" size="sm" /> {doneVerb}</button>
+            <button className="btn sm good" data-celebrate onClick={() => setStatus(pick, 'done')}><Icon name="check" size="sm" /> {doneVerb}</button>
           )}
           {backlog.length > 1 && (
             <button className="btn ghost sm icon" onClick={() => setOffset((o) => o + 1)} aria-label="Suggest another" title="Another">
@@ -183,7 +183,7 @@ function HealthTile() {
             const on = !!checks[h.id]?.has(today)
             const streak = currentStreak(checks[h.id] ?? new Set(), today)
             return (
-              <button key={h.id} className={`btn sm ${on ? 'good' : ''}`} aria-pressed={on} onClick={() => toggle(h.id, today)} title={streak ? `${streak}-day streak` : undefined}>
+              <button key={h.id} data-celebrate className={`btn sm ${on ? 'good' : ''}`} aria-pressed={on} onClick={() => toggle(h.id, today)} title={streak ? `${streak}-day streak` : undefined}>
                 {on ? '✓' : <Icon name={h.icon ?? 'check_circle'} size="sm" />} {h.name}
               </button>
             )
@@ -234,10 +234,10 @@ function FaithTile() {
       {next && (
         <div className="next-bar">
           <span className="ref">{next.book} {next.chapter}</span>
-          <button className="btn sm primary" disabled={loading} onClick={() => mark(nextUnread(1), today)}>
+          <button className="btn sm primary" data-celebrate disabled={loading} onClick={() => mark(nextUnread(1), today)}>
             <Icon name="check" size="sm" /> Read
           </button>
-          <button className="btn sm" disabled={loading} onClick={() => mark(nextUnread(3), today)}>+3</button>
+          <button className="btn sm" data-celebrate disabled={loading} onClick={() => mark(nextUnread(3), today)}>+3</button>
         </div>
       )}
       <div>
