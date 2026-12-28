@@ -113,13 +113,43 @@ Choosing a search result only filled in the fields, so another Enter or tap was 
 - **Average rating:** counts every rated item, not only finished ones.
 - **Desktop sidebar:** it no longer stops short at the bottom of long pages.
 
-## Not done yet (worth doing next)
+## Follow-up, December 28: sections, and the items left over
 
-- **Undo for removals:** removing a book or habit still uses a confirm dialog.
-- **Starter lists:** they're still a single "load all" button and disappear once a list has items. A pick-from-the-list browser would be better.
-- **Guitar song search with artwork:** Music, Books and Movies have search; Guitar doesn't.
-- **Open Library data:** junky titles sometimes appear (e.g. "No, original English-language work"). Results would need filtering or a second source.
-- **Workouts and habits:** logging a workout could tick a linked habit, and lifting could record sets, reps and weight.
-- **The landing page's personal content:** the principles and goals still sit below the new pitch. They could move to the owner's account only.
-- **A Faith "which Bible do you read?" first-run question:** the default canon is still Catholic.
-- **Sparkline tooltip:** it can stick over the Habits Edit button after a click in headless browsers. It needs checking on a real touch device.
+### Start small, add sections
+
+New accounts start with **Books, Movies and Music** only. Everything else is added from a new **Add a section** page (`/add`), which the sidebar and the Overview both link to:
+
+- **Ready-made sections:** Guitar, Trips, Faith, Health & Habits, and a new **Principles** section. Each card has Add, or Open and Remove. Removing a section only hides it: its data stays and returns when it's added back. Add and Remove both come with Undo.
+- **Lists of your own:** you give a name (or tap an idea such as Restaurants, Podcasts or Gift ideas), what one entry is called, the statuses ("To do · Doing · Done" or "To do · Done") and an icon. A list gets its own sidebar entry, page, Overview tile and the Claude connector's tools. Lists can be renamed. Deleting a list asks first, since its entries go with it.
+- Settings still turns sections on and off, and links to making a list.
+- Your account keeps everything it had, because it already had nothing hidden.
+
+### Leftover items, now done
+
+| Item | What changed |
+|---|---|
+| Undo for removals | Removing a book, film, album, song, custom-list entry, trip, habit, workout or race no longer asks first. It goes at once and the message bar offers **Undo** for about 6 seconds. The real delete waits until then, so Undo brings a habit back with all its check-ins. Pending deletes are sent if the page closes. |
+| Starter lists | **Ideas** opens a pick-what-you-want panel, any time and not just on an empty list. It leaves out anything already on your list, has Select all, then "Add N". |
+| Guitar search with artwork | Guitar searches Apple Music songs. Tags like "(Remastered 2011)" are dropped. Covers show in a square grid like albums. |
+| Open Library junk | Results with no author are dropped, and so are single coverless editions, duplicates, and spin-offs (summaries, SparkNotes, study guides, workbooks, journals, box sets) unless the search asks for one. |
+| Workouts and habits | In Habits → Edit, each habit can tick itself with a sport or with any workout (⚡ marks linked habits). Starter suggestions come linked: Exercise to any workout, Walk to walks, Stretch to yoga. Logging a workout keeps them for that day and says so ("Logged lift · kept Exercise"). The Claude connector's `log_workout` does the same. |
+| Lifting detail | Lift sessions take a list of exercises with sets, reps and weight. The lb/kg unit is a per-person setting. The Recent list shows "Squat 3×5 @ 185 lb". |
+| Landing page personal content | The scrolls, prayer, aims and goals are gone from the public page and from the code. They now live in your account's **Principles** section, which a new user fills with their own lines. The Overview's daily line comes from it. The landing page now has *How it works* and the list of sections. The Trips "starter plan" (your 2027 dates) is gone too. |
+| Which Bible? | New Faith users are asked once: Catholic (73 books) or Protestant (66). Your account was set to Catholic, so nothing changes for you. |
+| Sparkline tooltip | Hover tooltips only show on devices that really hover, and they can't catch taps, so they no longer stick over nearby buttons on touch screens. |
+
+### Found and fixed while testing
+
+- Tapping two **Add** buttons or two starter habits quickly kept only the last one. Fixed: each tap now builds on the latest choice.
+- The Habits edit-mode **Pause** and **Delete** labels were drawn in the icon font and showed as blank boxes on phones. Fixed.
+
+Migration: `20261228120000_sections_and_links`. It covers custom-list kinds, `habits.workout`, `workouts.exercises`, and the canon setting for existing accounts.
+
+## Owner feedback, December 28
+
+| Feedback | What changed |
+|---|---|
+| The date dropdown isn't pleasing | Every date field (finish and start dates, events, races, workout day, Ramadan start) is now a calendar that matches the app instead of the browser's own picker. It shows the date in words ("Sat, Dec 28"), opens under the field (or above it if there's no room), jumps by month or year, has Today and Clear, and works with the arrow keys. Setting a finish date moves the item to Finished with the usual message and Undo. |
+| Adding a book: not pleasing, and I can't tell it was added | Search results have bigger covers and an "Add" pill on the row you're pointing at. Picking one sends its cover gliding into its spot on the list, where the card pops in with a ring. Typed entries pop in the same way, and the message says where it went ("Added “Dune” to To read"). Picking something already on the list shows you that item. Quick-adds on the Overview also confirm, with Open. Reduced-motion settings skip the animation. |
+| Trips should be Events | The section is now **Events** at `/events` (`/trips` redirects). Types: Trip, Concert, Game, Show, Festival, Party, Birthday, Holiday and Other, each with its own icon. Trips, festivals and holidays have From/To dates; the rest have one date and a "Where". Countries to see only shows once you have a trip or a country. Migration `20261228180000_events`. |
+| Habits: see beyond this week, the past year | Habits has a **Week / Year** switch, remembered per person. Year shows a calendar of the last 12 months, one square a day: for all habits (shaded by how many were kept), or for one habit (tap any day to fix it). It has stats (days kept, streaks, perfect days) and a ranking of habits by days kept. |
