@@ -8,7 +8,7 @@ export default function Music() {
         kind: 'album',
         icon: 'album',
         title: 'Music',
-        subtitle: '2027 listen list · full albums, front to back',
+        subtitle: 'Full albums, front to back',
         noun: { one: 'album', many: 'albums' },
         creatorLabel: 'Artist',
         statuses: [
@@ -18,7 +18,7 @@ export default function Music() {
         ],
         doneVerb: 'Listened',
         seed: albumSeed,
-        seedLabel: 'Load the 2027 Listen List',
+        seedLabel: 'Load the starter listen list',
         review: { site: 'Metacritic', url: (t) => `https://www.metacritic.com/search/${encodeURIComponent(t)}/` },
         allowRandomPick: true,
       }}

@@ -4,8 +4,8 @@ import Icon from '../components/Icon'
 import { Metric, PageHeader, ProgressBar, isTypingTarget } from '../components/ui'
 import { goalCountries, tripSeed } from '../data/trips'
 import { useSetting, useTrips, type Trip, type TripKind, type TripStatus } from '../lib/db'
-import { dateRange, dayOfYear, lengthDays, nextTrip, norm } from '../lib/trips'
-import { MONTHS, YEAR, daysUntil, inYear, todayISO } from '../lib/year'
+import { dateRange, daysFrom, lengthDays, nextTrip, norm } from '../lib/trips'
+import { MONTHS, daysUntil, todayISO } from '../lib/year'
 
 const STATUSES: { id: TripStatus; label: string }[] = [
   { id: 'idea', label: 'Idea' },
@@ -17,7 +17,7 @@ const STATUSES: { id: TripStatus; label: string }[] = [
 
 export default function Trips() {
   const { trips, loading, error, clearError, add, update, remove } = useTrips()
-  const [countries, setCountries] = useSetting<string[]>(`trips:countries:${YEAR}`, goalCountries)
+  const [countries, setCountries] = useSetting<string[]>('trips:countries', goalCountries)
   const [openId, setOpenId] = useState<string | null>(null)
   const [flashId, setFlashId] = useState<string | null>(null)
   const [seeding, setSeeding] = useState(false)
@@ -39,25 +39,27 @@ export default function Trips() {
 
   const today = todayISO()
   const live = trips.filter((t) => t.status !== 'cancelled')
-  const doneTrips = trips.filter((t) => t.kind === 'trip' && t.status === 'done' && inYear(t.startOn))
+  const doneTrips = trips.filter((t) => t.kind === 'trip' && t.status === 'done')
   const daysAway = doneTrips.reduce((s, t) => s + lengthDays(t), 0)
   const visited = new Set(trips.filter((t) => t.status === 'done' && t.country).map((t) => norm(t.country)))
   const countriesHit = countries.filter((c) => visited.has(norm(c))).length
   const next = nextTrip(trips, today)[0]
   const nextIn = next?.startOn ? daysUntil(next.startOn) : null
 
+  // Every month that has something in it, in date order; undated ideas last.
   const groups = useMemo(() => {
-    const byMonth: Trip[][] = Array.from({ length: 12 }, () => [])
-    const other: Trip[] = []
+    const byMonth = new Map<string, Trip[]>()
     const undated: Trip[] = []
-    for (const t of trips) {
+    for (const t of [...trips].sort((a, b) => (a.startOn ?? '').localeCompare(b.startOn ?? ''))) {
       if (!t.startOn) undated.push(t)
-      else if (inYear(t.startOn)) byMonth[Number(t.startOn.slice(5, 7)) - 1].push(t)
-      else other.push(t)
+      else {
+        const key = t.startOn.slice(0, 7)
+        if (!byMonth.has(key)) byMonth.set(key, [])
+        byMonth.get(key)!.push(t)
+      }
     }
     return [
-      ...byMonth.map((list, m) => ({ label: `${MONTHS[m]} ${YEAR}`, list })),
-      { label: `Outside ${YEAR}`, list: other },
+      ...[...byMonth].map(([key, list]) => ({ label: `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`, list })),
       { label: 'Ideas · no dates yet', list: undated },
     ].filter((g) => g.list.length)
   }, [trips])
@@ -93,7 +95,7 @@ export default function Trips() {
 
   return (
     <div className="page">
-      <PageHeader icon="flight_takeoff" title="Trips" sub={`${YEAR} plan · Adventure goal: ${countries.length} Latin American countries`} />
+      <PageHeader icon="flight_takeoff" title="Trips" sub={`Trips, events and ${countries.length} countries to see`} />
 
       {error && (
         <div className="alert" role="alert">
@@ -112,9 +114,9 @@ export default function Trips() {
           <Metric label="Trips taken" value={doneTrips.length} />
           <Metric label="Days away" value={daysAway} />
           <div className="metric" style={{ minWidth: 130 }}>
-            <span className="metric-label">Goal countries</span>
+            <span className="metric-label">Countries to see</span>
             <span className="metric-value">{countriesHit}<small> / {countries.length}</small></span>
-            <ProgressBar value={countriesHit} max={countries.length} label="Goal countries visited" />
+            <ProgressBar value={countriesHit} max={countries.length} label="Countries visited" />
           </div>
         </div>
         <Timeline trips={live} onPick={focus} />
@@ -142,7 +144,7 @@ export default function Trips() {
           {loading && <li className="empty">Loading…</li>}
           {!loading && !trips.length && (
             <li className="empty">
-              <p>No trips yet. Add one above, or start from the 2027 Plan.</p>
+              <p>No trips yet. Add one above, or start from the starter plan.</p>
               <button
                 className="btn accent"
                 disabled={seeding}
@@ -152,7 +154,7 @@ export default function Trips() {
                   setSeeding(false)
                 }}
               >
-                {seeding ? 'Loading…' : `Load the 2027 Plan · ${tripSeed.length}`}
+                {seeding ? 'Loading…' : `Load the starter plan · ${tripSeed.length}`}
               </button>
             </li>
           )}
@@ -338,16 +340,21 @@ function TripRow({ t, openId, flashId, setFlashId, setOpenId, update, remove, to
   )
 }
 
-/** The year as one strip: trips are bars, events are diamonds, today is a line. */
+/** The next 12 months as one strip, from the start of this month: trips are bars, events are diamonds, today is a line. */
 function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => void }) {
-  const total = new Date(YEAR, 1, 29).getMonth() === 1 ? 366 : 365
-  const DAY = 86_400_000
-  const dated = trips.filter((t) => t.startOn && inYear(t.startOn)).sort((a, b) => a.startOn!.localeCompare(b.startOn!))
+  const now = new Date()
+  const from = new Date(now.getFullYear(), now.getMonth(), 1)
+  const until = new Date(now.getFullYear() + 1, now.getMonth(), 1)
+  const total = Math.round((+until - +from) / 86_400_000)
+  const dated = trips
+    .filter((t) => t.startOn && daysFrom(from, t.endOn ?? t.startOn) >= 0 && daysFrom(from, t.startOn) < total)
+    .sort((a, b) => a.startOn!.localeCompare(b.startOn!))
 
   const lanes: number[] = []
   const placed = dated.map((t) => {
-    const start = dayOfYear(t.startOn!)
-    const len = t.kind === 'trip' ? Math.min(lengthDays(t), total - start) : 1
+    const rawStart = daysFrom(from, t.startOn!)
+    const start = Math.max(0, rawStart)
+    const len = t.kind === 'trip' ? Math.min(lengthDays(t) - (start - rawStart), total - start) : 1
     const end = start + Math.max(len, 5)
     let lane = lanes.findIndex((free) => free <= start)
     if (lane === -1) {
@@ -357,14 +364,17 @@ function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => vo
     return { t, start, len, lane }
   })
   const laneCount = Math.max(1, lanes.length)
-  const todayIdx = new Date().getFullYear() === YEAR ? dayOfYear(todayISO()) : -1
-  const monthStarts = MONTHS.map((_, m) => Math.floor((+new Date(YEAR, m, 1) - +new Date(YEAR, 0, 1)) / DAY))
+  const todayIdx = daysFrom(from, todayISO())
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(from.getFullYear(), from.getMonth() + i, 1)
+    return { label: MONTHS[d.getMonth()], year: d.getFullYear(), at: Math.round((+d - +from) / 86_400_000) }
+  })
 
   return (
-    <figure className="timeline" aria-label={`${YEAR} timeline`}>
+    <figure className="timeline" aria-label="Next 12 months">
       <div className="tl-plot" style={{ height: laneCount * 22 + 12 }}>
-        {monthStarts.map((d, m) => (
-          <span key={m} className="tl-month-line" style={{ left: `${(d / total) * 100}%` }} />
+        {months.map((m) => (
+          <span key={m.at} className="tl-month-line" style={{ left: `${(m.at / total) * 100}%` }} />
         ))}
         {todayIdx >= 0 && <span className="tl-today" style={{ left: `${(todayIdx / total) * 100}%` }} title="Today" />}
         {placed.map(({ t, start, len, lane }) => (
@@ -384,8 +394,8 @@ function Timeline({ trips, onPick }: { trips: Trip[]; onPick: (id: string) => vo
         ))}
       </div>
       <div className="tl-axis">
-        {MONTHS.map((m, i) => (
-          <span key={m} style={{ left: `${(monthStarts[i] / total) * 100}%` }}>{m}</span>
+        {months.map((m, i) => (
+          <span key={m.at} style={{ left: `${(m.at / total) * 100}%` }}>{m.label}{(i === 0 || m.label === 'Jan') && <small> {String(m.year).slice(2)}</small>}</span>
         ))}
       </div>
       <div className="tl-legend">

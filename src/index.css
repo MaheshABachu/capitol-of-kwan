@@ -120,11 +120,6 @@ button { font: inherit; color: inherit; }
 .metric-note { font-size: 0.78rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
 .summary .spacer { flex: 1; }
 .summary .progress { margin-top: 2px; }
-.goal-input {
-  width: 3.2em; font: inherit; font-weight: 500; color: var(--text-3); background: transparent;
-  border: none; border-bottom: 1px dashed var(--border-strong); padding: 0 1px; text-align: center;
-}
-.goal-input:focus { outline: none; border-bottom-color: var(--accent); color: var(--text); }
 
 .progress { height: 6px; background: var(--surface-3); border-radius: 999px; overflow: hidden; }
 .progress-fill { height: 100%; background: var(--accent); border-radius: 999px; transition: width 0.35s ease; }
@@ -321,8 +316,6 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
   font-size: 1.12rem; color: var(--text-2); line-height: 1.25;
 }
 .dash-scroll b { font-family: var(--sans); font-style: normal; font-size: 0.66rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); display: block; margin-bottom: 2px; font-weight: 600; }
-.year-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; font-size: 0.78rem; color: var(--text-3); }
-.year-bar .progress { flex: 1; height: 4px; }
 .dash-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .tile .mini-add { margin-top: auto; }
 .dash-grid > *, .grid-2 > *, .trip-layout > * { min-width: 0; }

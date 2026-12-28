@@ -1,5 +1,4 @@
 import type { Trip } from './db'
-import { YEAR } from './year'
 
 const DAY = 86_400_000
 
@@ -7,7 +6,8 @@ export const toDate = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, m - 1, d)
 }
-export const dayOfYear = (iso: string) => Math.floor((+toDate(iso) - +new Date(YEAR, 0, 1)) / DAY)
+/** Whole days from one date to another. */
+export const daysFrom = (from: Date, iso: string) => Math.round((+toDate(iso) - +from) / DAY)
 export const lengthDays = (t: Trip) =>
   t.startOn ? Math.round((+toDate(t.endOn ?? t.startOn) - +toDate(t.startOn)) / DAY) + 1 : 0
 export const norm = (s?: string) => (s ?? '').trim().toLowerCase()

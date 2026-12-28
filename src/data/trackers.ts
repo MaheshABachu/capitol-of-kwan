@@ -11,11 +11,11 @@ export type Tracker = {
 }
 
 export const trackers: Tracker[] = [
-  { slug: 'books', name: 'Books', icon: 'menu_book', blurb: 'The 2027 read list.', ready: true },
-  { slug: 'movies', name: 'Movies', icon: 'movie', blurb: 'The 2027 watch list.', ready: true },
-  { slug: 'music', name: 'Music', icon: 'album', blurb: 'The 2027 listen list.', ready: true },
+  { slug: 'books', name: 'Books', icon: 'menu_book', blurb: 'What to read next, and everything read.', ready: true },
+  { slug: 'movies', name: 'Movies', icon: 'movie', blurb: 'Films to watch and watched.', ready: true },
+  { slug: 'music', name: 'Music', icon: 'album', blurb: 'Full albums, front to back.', ready: true },
   { slug: 'guitar', name: 'Guitar', icon: 'queue_music', blurb: 'Songs to learn.', ready: true },
-  { slug: 'trips', name: 'Trips', icon: 'flight_takeoff', blurb: 'The 2027 plan and Latin America.', ready: true },
+  { slug: 'trips', name: 'Trips', icon: 'flight_takeoff', blurb: 'Trips, events and countries to see.', ready: true },
   { slug: 'religious', name: 'Faith', icon: 'church', blurb: 'Bible, Ramadan, Guadalupe.', ready: true },
   { slug: 'health', name: 'Health & Habits', icon: 'fitness_center', blurb: 'Daily habits, training, the triathlon, half, marathon and the show.', ready: true },
 ]

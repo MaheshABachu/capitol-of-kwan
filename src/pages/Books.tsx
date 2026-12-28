@@ -8,7 +8,7 @@ export default function Books() {
         kind: 'book',
         icon: 'menu_book',
         title: 'Books',
-        subtitle: '2027 read list',
+        subtitle: 'Books to read, and everything read',
         noun: { one: 'book', many: 'books' },
         creatorLabel: 'Author',
         statuses: [
@@ -19,7 +19,7 @@ export default function Books() {
         ],
         doneVerb: 'Finished',
         seed: bookSeed,
-        seedLabel: 'Load the 2027 Read List',
+        seedLabel: 'Load the starter reading list',
         review: { site: 'Goodreads', url: (t, c) => `https://www.goodreads.com/search?q=${encodeURIComponent([t, c].filter(Boolean).join(' '))}` },
       }}
     />

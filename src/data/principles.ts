@@ -71,7 +71,7 @@ export const aims = {
 
 export type Goal = { pillar: string; items: string[] }
 
-export const goals2027: Goal[] = [
+export const goals: Goal[] = [
   {
     pillar: 'Career',
     items: ['Find a job I am happy with — distributed, FDE, or environmental work where I give back'],

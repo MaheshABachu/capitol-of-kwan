@@ -83,8 +83,8 @@ export function buildServer(db: SupabaseClient, userId: string) {
   server.registerTool(
     'get_overview',
     {
-      title: 'Year overview',
-      description: "Summary of the user's year: progress on each list against its goal, today's habits, and upcoming races.",
+      title: 'Overview',
+      description: "Summary of the user's tracker: done and in-progress counts on each list (all-time), today's habits, and upcoming races.",
       inputSchema: { date: isoDate.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -92,14 +92,11 @@ export function buildServer(db: SupabaseClient, userId: string) {
       const day = date ?? today()
       const { data, error } = await db.from('list_items').select('kind,status')
       if (error) return fail(error.message)
-      const lists = await Promise.all(
-        KINDS.map(async (k) => {
+      const lists = KINDS.map((k) => {
           const rows = (data ?? []).filter((r) => r.kind === k)
           if (!rows.length) return null
-          const goal = await setting<number>(db, `${k}:goal`)
-          return { list: LIST_NAME[k], done: rows.filter((r) => r.status === 'done').length, inProgress: rows.filter((r) => r.status === 'active').length, total: rows.length, goal: goal ?? rows.length }
-        }),
-      )
+          return { list: LIST_NAME[k], done: rows.filter((r) => r.status === 'done').length, inProgress: rows.filter((r) => r.status === 'active').length, total: rows.length }
+        })
       const races = await upcoming(db, day)
       return ok({ date: day, lists: lists.filter(Boolean), habitsToday: await habitsFor(db, day), upcomingRaces: races })
     },
@@ -344,9 +341,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
 const daysBetween = (a: string, b: string) => Math.round((+new Date(`${b}T00:00:00Z`) - +new Date(`${a}T00:00:00Z`)) / 86_400_000)
 
 async function allRaces(db: SupabaseClient) {
-  // Races are stored per tracking year, e.g. "health:races:2027"; use the latest year saved.
-  const { data } = await db.from('user_settings').select('key,value').like('key', 'health:races:%').order('key', { ascending: false }).limit(1)
-  return (data?.[0]?.value as Race[] | undefined) ?? undefined
+  return setting<Race[]>(db, 'health:races')
 }
 
 async function upcoming(db: SupabaseClient, day: string) {

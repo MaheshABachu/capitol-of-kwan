@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import DraftField from '../components/DraftField'
 import Icon from '../components/Icon'
-import { Metric, PaceBadge, PageHeader, ProgressBar, Spark } from '../components/ui'
+import { Metric, PageHeader, ProgressBar, Spark } from '../components/ui'
 import { booksFor, type BibleBook, type Canon } from '../data/bible'
 import { useBibleReadings, useFastDays, useSetting } from '../lib/db'
-import { FEAST_DATE, RAMADAN_DEFAULT, addDays, bibleProgress, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
-import { YEAR, daysUntil, formatDate, perMonth, todayISO } from '../lib/year'
+import { addDays, currentFeast, currentRamadan, bibleProgress, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
+import { daysUntil, formatDate, perMonth, todayISO } from '../lib/year'
 
 export default function Religious() {
   return (
@@ -62,12 +62,10 @@ function Bible() {
           <span className="metric-value">{done}<small> / {total}</small></span>
           <ProgressBar value={done} max={total} label="Bible chapters read" />
         </div>
-        <PaceBadge done={done} goal={total} unit="chapters" />
         <Metric label="Complete" value={`${total ? Math.floor((done / total) * 100) : 0}%`} />
         <Metric label="Books done" value={<>{booksDone}<small> / {books.length}</small></>} />
-        <Metric label="Plan" value={<>{(total / 365).toFixed(1)}<small> /day</small></>} />
         <span className="spacer" />
-        <Spark counts={perMonth(datesInCanon)} unit="chapters" label={`Chapters read per month, ${YEAR}`} />
+        <Spark counts={perMonth(datesInCanon)} unit="chapters" label="Chapters read per month, last 12 months" />
       </div>
 
       <div className="next-bar">
@@ -146,7 +144,8 @@ function Bible() {
 /* ---------------- Ramadan ---------------- */
 
 function Ramadan() {
-  const [plan, setPlan] = useSetting<RamadanPlan>(`ramadan:${YEAR}`, RAMADAN_DEFAULT)
+  const season = currentRamadan()
+  const [plan, setPlan] = useSetting<RamadanPlan>(season.key, season.fallback)
   const { days, error, set } = useFastDays()
 
   const dates = Array.from({ length: plan.days }, (_, i) => addDays(plan.start, i))
@@ -206,7 +205,8 @@ function Ramadan() {
 /* ---------------- Guadalupe ---------------- */
 
 function Guadalupe() {
-  const [feast, setFeast] = useSetting<Feast>(`guadalupe:${YEAR}`, { attended: false })
+  const { date: FEAST_DATE, key } = currentFeast()
+  const [feast, setFeast] = useSetting<Feast>(key, { attended: false })
   const until = daysUntil(FEAST_DATE)
 
   return (
@@ -225,7 +225,6 @@ function Guadalupe() {
             <input type="checkbox" checked={feast.attended} onChange={(e) => setFeast({ ...feast, attended: e.target.checked })} />
             I went to the feast
           </label>
-          <p className="hint" style={{ marginTop: 4 }}>Paired with finishing the Bible this year.</p>
         </div>
       </div>
       <div style={{ display: 'grid', gap: 10 }}>

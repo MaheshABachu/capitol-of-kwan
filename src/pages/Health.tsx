@@ -22,7 +22,7 @@ import {
   type Sport,
 } from '../lib/health'
 import { addDays } from '../lib/faith'
-import { YEAR, formatDate, perMonth, todayISO } from '../lib/year'
+import { formatDate, inLast12Months, perMonth, todayISO } from '../lib/year'
 
 export default function Health() {
   return (
@@ -90,7 +90,7 @@ function Habits() {
         <div className="hero-action">
           <div className="what">
             <span>No habits yet</span>
-            <b>Start with the ones behind your 2027 goals</b>
+            <b>Start with a few good ones</b>
             <span>{STARTER_HABITS.map((h) => h.name).join(' · ')}</span>
           </div>
           <button className="btn sm accent" onClick={() => add(STARTER_HABITS)}>Add these</button>
@@ -106,7 +106,7 @@ function Habits() {
             <Metric label="Longest live streak" value={<>{bestNow}<small> days</small></>} />
             <Metric label={`Perfect days`} value={perfect.size} note="Every habit kept" />
             <span className="spacer" />
-            <Spark counts={perMonth(allChecks)} unit="check-ins" label={`Habit check-ins per month, ${YEAR}`} />
+            <Spark counts={perMonth(allChecks)} unit="check-ins" label="Habit check-ins per month, last 12 months" />
           </div>
 
           <div className="habit-table" role="table" aria-label="Habits, last 7 days">
@@ -203,7 +203,7 @@ function Habits() {
 /* ---------------- Races ---------------- */
 
 function Races() {
-  const [races, setRaces] = useSetting<Race[]>(`health:races:${YEAR}`, RACES_DEFAULT)
+  const [races, setRaces] = useSetting<Race[]>('health:races', RACES_DEFAULT)
   const patch = (id: string, p: Partial<Race>) => setRaces(races.map((r) => (r.id === id ? { ...r, ...p } : r)))
   const sorted = [...races].sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'))
   const done = races.filter((r) => r.done).length
@@ -338,7 +338,7 @@ function Training() {
     const list = thisWeek.filter((w) => w.sport === s.id)
     return { ...s, sessions: list.length, minutes: mins(list), distance: list.reduce((t, w) => t + (w.distance ?? 0), 0) }
   }).filter((t) => t.sessions)
-  const yearCount = workouts.filter((w) => w.day.startsWith(String(YEAR))).length
+  const yearCount = workouts.filter((w) => inLast12Months(w.day)).length
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -391,9 +391,9 @@ function Training() {
         <div className="summary" style={{ marginTop: 14 }}>
           <Metric label="This week" value={<>{thisWeek.length}<small> sessions</small></>} note={formatMinutes(mins(thisWeek))} />
           <Metric label="Last week" value={<>{lastWeek.length}<small> sessions</small></>} note={formatMinutes(mins(lastWeek))} />
-          <Metric label={`${YEAR}`} value={<>{yearCount}<small> sessions</small></>} />
+          <Metric label="Last 12 months" value={<>{yearCount}<small> sessions</small></>} />
           <span className="spacer" />
-          <Spark counts={perMonth(workouts.map((w) => w.day))} unit="sessions" label={`Training sessions per month, ${YEAR}`} />
+          <Spark counts={perMonth(workouts.map((w) => w.day))} unit="sessions" label="Training sessions per month, last 12 months" />
         </div>
         {!!totals.length && (
           <ul className="mini-list" style={{ marginTop: 8 }}>

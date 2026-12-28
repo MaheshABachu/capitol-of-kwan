@@ -8,7 +8,7 @@ export default function Movies() {
         kind: 'movie',
         icon: 'movie',
         title: 'Movies',
-        subtitle: '2027 watch list',
+        subtitle: 'Films to watch, and everything watched',
         noun: { one: 'film', many: 'films' },
         creatorLabel: 'Director',
         statuses: [
@@ -18,7 +18,7 @@ export default function Movies() {
         ],
         doneVerb: 'Watched',
         seed: movieSeed,
-        seedLabel: 'Load the 2027 Watch List',
+        seedLabel: 'Load the starter watch list',
         review: { site: 'Rotten Tomatoes', url: (t) => `https://www.rottentomatoes.com/search?search=${encodeURIComponent(t)}` },
         allowRandomPick: true,
       }}

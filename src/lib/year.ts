@@ -1,52 +1,31 @@
-// The tracking year. Everything that counts "this year" uses this.
-export const YEAR = 2027
-
+// Date helpers. The app is all-time: nothing is tied to a particular year.
 const DAY = 86_400_000
-export const DAYS_IN_YEAR = 365
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-/** Where today sits in the tracking year. */
-export function yearPosition(now = new Date()) {
-  const start = new Date(YEAR, 0, 1)
-  const end = new Date(YEAR + 1, 0, 1)
-  if (now < start) {
-    return { phase: 'before' as const, day: 0, daysUntilStart: Math.ceil((+start - +now) / DAY) }
-  }
-  if (now >= end) return { phase: 'after' as const, day: DAYS_IN_YEAR, daysUntilStart: 0 }
-  return {
-    phase: 'during' as const,
-    day: Math.floor((+now - +start) / DAY) + 1,
-    daysUntilStart: 0,
-  }
+/** The last 12 months, oldest first, ending with the current month. */
+export function last12Months(now = new Date()) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    return { key, label: MONTHS[d.getMonth()], year: d.getFullYear() }
+  })
 }
 
-/** True if an ISO date (YYYY-MM-DD) falls in the tracking year. */
-export const inYear = (iso?: string) => !!iso && iso.startsWith(String(YEAR))
-
-/** Count ISO dates per month of the tracking year. */
-export function perMonth(dates: (string | undefined)[]) {
+/** Count ISO dates per month over the last 12 months, oldest first. */
+export function perMonth(dates: (string | undefined)[], now = new Date()) {
+  const months = last12Months(now)
+  const idx = new Map(months.map((m, i) => [m.key, i]))
   const counts = Array(12).fill(0) as number[]
-  for (const d of dates) if (inYear(d)) counts[Number(d!.slice(5, 7)) - 1]++
+  for (const d of dates) {
+    const i = d ? idx.get(d.slice(0, 7)) : undefined
+    if (i !== undefined) counts[i]++
+  }
   return counts
 }
 
-/** Pace against a yearly goal: how many you "should" have by today. */
-export function pace(done: number, goal: number, now = new Date()) {
-  const pos = yearPosition(now)
-  const expected = Math.round((goal * pos.day) / DAYS_IN_YEAR)
-  const daysLeft = DAYS_IN_YEAR - pos.day
-  const remaining = Math.max(goal - done, 0)
-  return {
-    ...pos,
-    expected,
-    diff: done - expected,
-    remaining,
-    daysLeft,
-    perWeekNeeded: daysLeft > 0 ? (remaining / daysLeft) * 7 : remaining,
-    perDayNeeded: daysLeft > 0 ? remaining / daysLeft : remaining,
-  }
-}
+/** True if an ISO date falls within the last 12 months (this month and the 11 before). */
+export const inLast12Months = (iso?: string, now = new Date()) => !!iso && iso.slice(0, 7) >= last12Months(now)[0].key && iso <= todayISO()
 
 export function daysUntil(iso: string, now = new Date()) {
   const [y, m, d] = iso.split('-').map(Number)
@@ -59,6 +38,14 @@ export function formatDate(iso?: string) {
   if (!iso) return ''
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+/** "Mar 4" in the current year, "Mar 4, 2026" otherwise. */
+export function formatShortDate(iso?: string) {
+  if (!iso) return ''
+  const [y, m, d] = iso.split('-').map(Number)
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', ...(y !== new Date().getFullYear() ? { year: 'numeric' } : {}) }
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, opts)
 }
 
 export function todayISO() {

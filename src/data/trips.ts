@@ -17,5 +17,5 @@ export const tripSeed: Omit<Trip, 'id'>[] = [
   { kind: 'trip', title: 'Peru', country: 'Peru', status: 'idea' },
 ]
 
-// Adventure goal: countries to visit this year.
+// Countries to see someday (the Adventure list).
 export const goalCountries = ['Mexico', 'Guatemala', 'Colombia', 'Argentina', 'Peru']

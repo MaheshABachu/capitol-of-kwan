@@ -1,24 +1,19 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
-import { PaceBadge, ProgressBar } from '../components/ui'
-import { albumSeed } from '../data/albums'
+import { ProgressBar } from '../components/ui'
 import { booksFor, type Canon } from '../data/bible'
-import { bookSeed } from '../data/books'
-import { movieSeed } from '../data/movies'
 import { scrolls } from '../data/principles'
-import { songSeed } from '../data/songs'
 import { useAuth } from '../lib/auth'
 import { useBibleReadings, useFastDays, useHabits, useListItems, useSetting, useTrips, type Item, type ItemStatus, type Kind } from '../lib/db'
-import { FEAST_DATE, RAMADAN_DEFAULT, addDays, bibleProgress, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
+import { addDays, bibleProgress, currentFeast, currentRamadan, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
 import { RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, upcomingRaces, type Race } from '../lib/health'
 import { dateRange, nextTrip } from '../lib/trips'
-import { DAYS_IN_YEAR, YEAR, daysUntil, inYear, todayISO, yearPosition } from '../lib/year'
+import { daysUntil, todayISO } from '../lib/year'
 
 export default function Dashboard() {
   const { session } = useAuth()
   const now = new Date()
-  const pos = yearPosition(now)
   const hour = now.getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const name = (session?.user.user_metadata?.display_name as string | undefined) ?? session?.user.email?.split('@')[0]
@@ -38,19 +33,13 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <div className="year-bar">
-        <span>{pos.phase === 'before' ? `${YEAR} starts in ${pos.daysUntilStart} days` : `Day ${pos.day} of ${DAYS_IN_YEAR}`}</span>
-        <ProgressBar value={pos.day} max={DAYS_IN_YEAR} label={`${YEAR} elapsed`} />
-        <span>{Math.round((pos.day / DAYS_IN_YEAR) * 100)}%</span>
-      </div>
-
       <div className="dash-grid">
         <HealthTile />
         <FaithTile />
-        <ListTile kind="book" title="Books" icon="menu_book" to="/books" noun="books" goalFallback={bookSeed.length} mode="active" doneVerb="Finished" startVerb="Start reading" activeLabel="Reading" />
-        <ListTile kind="song" title="Guitar" icon="queue_music" to="/guitar" noun="songs" goalFallback={songSeed.length} mode="active" doneVerb="Can play" startVerb="Start learning" activeLabel="Learning" />
-        <ListTile kind="movie" title="Movies" icon="movie" to="/movies" noun="films" goalFallback={movieSeed.length} mode="pick" doneVerb="Watched" />
-        <ListTile kind="album" title="Music" icon="album" to="/music" noun="albums" goalFallback={albumSeed.length} mode="pick" doneVerb="Listened" />
+        <ListTile kind="book" title="Books" icon="menu_book" to="/books" noun="books" mode="active" doneVerb="Finished" startVerb="Start reading" activeLabel="Reading" />
+        <ListTile kind="song" title="Guitar" icon="queue_music" to="/guitar" noun="songs" mode="active" doneVerb="Can play" startVerb="Start learning" activeLabel="Learning" />
+        <ListTile kind="movie" title="Movies" icon="movie" to="/movies" noun="films" mode="pick" doneVerb="Watched" />
+        <ListTile kind="album" title="Music" icon="album" to="/music" noun="albums" mode="pick" doneVerb="Listened" />
         <TripsTile />
       </div>
     </div>
@@ -65,7 +54,6 @@ function ListTile({
   icon,
   to,
   noun,
-  goalFallback,
   mode,
   doneVerb,
   startVerb,
@@ -76,18 +64,17 @@ function ListTile({
   icon: string
   to: string
   noun: string
-  goalFallback: number
   mode: 'active' | 'pick'
   doneVerb: string
   startVerb?: string
   activeLabel?: string
 }) {
   const { items, loading, update, add } = useListItems(kind)
-  const [goal] = useSetting<number>(`${kind}:goal`, goalFallback)
   const [offset, setOffset] = useState(0)
   const [draft, setDraft] = useState('')
 
-  const done = items.filter((i) => i.status === 'done' && inYear(i.finishedOn)).length
+  const done = items.filter((i) => i.status === 'done').length
+  const total = items.filter((i) => i.status !== 'dropped').length
   const active = items.filter((i) => i.status === 'active')
   const backlog = items.filter((i) => i.status === 'todo')
   const dayIdx = Math.floor(Date.now() / 86_400_000)
@@ -107,10 +94,10 @@ function ListTile({
         <Link to={to} className="card-link">Open →</Link>
       </div>
       <div className="tile-top">
-        <span className="big">{done}<small> / {goal} {noun}</small></span>
-        <PaceBadge done={done} goal={goal} unit={noun} />
+        <span className="big">{done}<small> / {total} {noun}</small></span>
+        {active.length > 0 && <span className="pace-badge neutral">{active.length} {activeLabel?.toLowerCase() ?? 'in progress'}</span>}
       </div>
-      <ProgressBar value={done} max={goal} label={`${title} progress`} />
+      <ProgressBar value={done} max={total} label={`${title} progress`} />
 
       {loading ? (
         <p className="hint">Loading…</p>
@@ -168,7 +155,7 @@ function ListTile({
 
 function HealthTile() {
   const { habits, checks, loading, toggle } = useHabits()
-  const [races] = useSetting<Race[]>(`health:races:${YEAR}`, RACES_DEFAULT)
+  const [races] = useSetting<Race[]>('health:races', RACES_DEFAULT)
   const today = todayISO()
   const live = habits.filter((h) => !h.archived)
   const kept = live.filter((h) => checks[h.id]?.has(today)).length
@@ -222,9 +209,11 @@ function FaithTile() {
   const { total, done, nextUnread } = bibleProgress(books, read)
   const next = nextUnread(1)[0]
 
-  const [plan] = useSetting<RamadanPlan>(`ramadan:${YEAR}`, RAMADAN_DEFAULT)
+  const season = currentRamadan()
+  const [plan] = useSetting<RamadanPlan>(season.key, season.fallback)
   const { days, set } = useFastDays()
-  const [feast] = useSetting<Feast>(`guadalupe:${YEAR}`, { attended: false })
+  const { date: FEAST_DATE, key: feastKey } = currentFeast()
+  const [feast] = useSetting<Feast>(feastKey, { attended: false })
   const today = todayISO()
   const ramUntil = daysUntil(plan.start)
   const inRamadan = ramUntil <= 0 && ramUntil > -plan.days
@@ -239,7 +228,7 @@ function FaithTile() {
       </div>
       <div className="tile-top">
         <span className="big">{done}<small> / {total} chapters</small></span>
-        <PaceBadge done={done} goal={total} unit="chapters" />
+        <span className="pace-badge neutral">{total ? Math.floor((done / total) * 100) : 0}%</span>
       </div>
       <ProgressBar value={done} max={total} label="Bible progress" />
       {next && (
@@ -282,7 +271,7 @@ function TripsTile() {
   const upcoming = nextTrip(trips, today)
   const next = upcoming[0]
   const nextIn = next?.startOn ? daysUntil(next.startOn) : null
-  const doneTrips = trips.filter((t) => t.kind === 'trip' && t.status === 'done' && inYear(t.startOn)).length
+  const doneTrips = trips.filter((t) => t.kind === 'trip' && t.status === 'done').length
 
   return (
     <section className="card tile">
@@ -293,7 +282,7 @@ function TripsTile() {
       {loading ? (
         <p className="hint">Loading…</p>
       ) : !trips.length ? (
-        <p className="hint">No trips yet. <Link to="/trips" className="linkish">Load the 2027 Plan</Link></p>
+        <p className="hint">No trips yet. <Link to="/trips" className="linkish">Load the starter plan</Link></p>
       ) : (
         <>
           <div className="tile-top">

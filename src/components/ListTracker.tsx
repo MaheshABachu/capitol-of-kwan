@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useListItems, useSetting, type Item, type ItemStatus, type Kind } from '../lib/db'
 import { findCover, findMovieCoversBatch, lookups, type Suggestion } from '../lib/lookup'
-import { YEAR, formatDate, inYear, perMonth, todayISO } from '../lib/year'
+import { formatShortDate, inLast12Months, perMonth, todayISO } from '../lib/year'
 import DraftField from './DraftField'
 import Icon from './Icon'
-import { Metric, PaceBadge, PageHeader, ProgressBar, Spark, Stars, isTypingTarget } from './ui'
+import { Metric, PageHeader, Spark, Stars, isTypingTarget } from './ui'
 
 export type Status = { id: ItemStatus; label: string }
 
@@ -12,7 +12,7 @@ export type ListConfig = {
   kind: Kind
   icon: string
   title: string // short page title, e.g. "Books"
-  subtitle: string // one line, e.g. "2027 read list"
+  subtitle: string // one line, e.g. "Everything I want to read"
   noun: { one: string; many: string }
   creatorLabel: string // "Author" / "Director" / "Artist"
   statuses: Status[] // first = backlog; must include 'done'; may include 'active'
@@ -38,7 +38,6 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   const label = (id: string) => statuses.find((s) => s.id === id)?.label ?? id
 
   const { items, loading, error, clearError, update, add, remove } = useListItems(config.kind)
-  const [goal, setGoal] = useSetting<number>(`${config.kind}:goal`, config.seed.length)
   const [seeding, setSeeding] = useState(false)
 
   const [filter, setFilter] = useState<string>(hasActive ? 'active' : backlog)
@@ -83,7 +82,8 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     update(it.id, patch)
   }
 
-  const doneThisYear = items.filter((i) => i.status === 'done' && inYear(i.finishedOn))
+  const finished = items.filter((i) => i.status === 'done')
+  const lastYear = finished.filter((i) => inLast12Months(i.finishedOn)).length
   const rated = items.filter((i) => i.status === 'done' && i.rating)
   const avg = rated.length ? rated.reduce((s, i) => s + (i.rating ?? 0), 0) / rated.length : 0
   const counts: Record<string, number> = { all: items.length }
@@ -311,32 +311,12 @@ export default function ListTracker({ config }: { config: ListConfig }) {
       )}
 
       <section className="card summary" style={{ marginBottom: 12 }}>
-        <div className="metric" style={{ minWidth: 150 }}>
-          <span className="metric-label">{config.doneVerb} in {YEAR}</span>
-          <span className="metric-value">
-            {doneThisYear.length}
-            <small>
-              {' '}
-              /{' '}
-              <input
-                className="goal-input"
-                type="number"
-                min={1}
-                value={goal}
-                title="Yearly goal: click to edit"
-                aria-label={`Yearly goal (${noun.many})`}
-                onChange={(e) => setGoal(Math.max(1, Number(e.target.value) || 1))}
-              />
-            </small>
-          </span>
-          <ProgressBar value={doneThisYear.length} max={goal} label={`${noun.many} toward goal`} />
-        </div>
-        <PaceBadge done={doneThisYear.length} goal={goal} unit={noun.many} />
+        <Metric label={config.doneVerb} value={finished.length} note={`${lastYear} in the last 12 months`} />
         {hasActive && <Metric label={label('active')} value={counts.active} />}
         <Metric label={label(backlog)} value={counts[backlog]} />
         <Metric label="Avg rating" value={avg ? <>{avg.toFixed(1)}<small> ★</small></> : '—'} />
         <span className="spacer" />
-        <Spark counts={perMonth(doneThisYear.map((i) => i.finishedOn))} unit={noun.many} label={`${noun.many} ${config.doneVerb.toLowerCase()} per month, ${YEAR}`} />
+        <Spark counts={perMonth(finished.map((i) => i.finishedOn))} unit={noun.many} label={`${noun.many} ${config.doneVerb.toLowerCase()} per month, last 12 months`} />
       </section>
 
       <form className="quick-add" onSubmit={submit}>
@@ -445,7 +425,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         {loading && <li className="empty">Loading…</li>}
         {!loading && !items.length && (
           <li className="empty">
-            <p>Nothing here yet. Add a {noun.one} above, or start from the 2027 Goals doc.</p>
+            <p>Nothing here yet. Add a {noun.one} above, or start from the starter list.</p>
             <button className="btn accent" onClick={loadSeed} disabled={seeding}>
               {seeding ? 'Loading…' : `${config.seedLabel} · ${config.seed.length}`}
             </button>
@@ -543,9 +523,9 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                   {isDone && <Stars ghost value={it.rating} onChange={(rating) => update(it.id, { rating })} />}
                   <span className="row-date">
                     {isDone
-                      ? formatDate(it.finishedOn).replace(`, ${YEAR}`, '')
+                      ? formatShortDate(it.finishedOn)
                       : it.status === 'active' && it.startedOn
-                        ? `since ${formatDate(it.startedOn).replace(`, ${YEAR}`, '')}`
+                        ? `since ${formatShortDate(it.startedOn)}`
                         : ''}
                   </span>
                   <select

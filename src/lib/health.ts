@@ -1,5 +1,5 @@
 import { addDays } from './faith'
-import { YEAR, daysUntil } from './year'
+import { daysUntil } from './year'
 
 /* ---------------- Races & shows ---------------- */
 
@@ -22,12 +22,12 @@ export type Race = {
 export const HALF_MI = 13.1094
 export const FULL_MI = 26.2188
 
-// From the 2027 Goals doc. The half and the marathon have no race picked yet.
+// Starter races. The half and the marathon have no race picked yet.
 export const RACES_DEFAULT: Race[] = [
-  { id: 'tri', kind: 'tri', name: 'Latitude 29.2 Triathlon', date: `${YEAR}-05-02`, done: false },
+  { id: 'tri', kind: 'tri', name: 'Latitude 29.2 Triathlon', date: '2027-05-02', done: false },
   { id: 'half', kind: 'run', name: 'Half marathon', goal: '2:00:00', distanceMi: HALF_MI, done: false },
   { id: 'full', kind: 'run', name: 'Marathon', goal: '4:30:00', distanceMi: FULL_MI, done: false },
-  { id: 'show', kind: 'show', name: 'San Jose Bodybuilding Show', date: `${YEAR}-12-04`, done: false },
+  { id: 'show', kind: 'show', name: 'San Jose Bodybuilding Show', date: '2027-12-04', done: false },
 ]
 
 export const RACE_ICON: Record<RaceKind, string> = { tri: 'pool', run: 'directions_run', show: 'fitness_center' }

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { MONTHS, YEAR, pace } from '../lib/year'
+import { last12Months } from '../lib/year'
 import Icon from './Icon'
 
 export function PageHeader({ icon, title, sub, actions }: { icon?: string; title: string; sub?: ReactNode; actions?: ReactNode }) {
@@ -36,48 +36,28 @@ export function ProgressBar({ value, max, label }: { value: number; max: number;
   )
 }
 
-/** Compact pace verdict vs. a yearly goal. Color + arrow + words, never color alone. */
-export function PaceBadge({ done, goal, unit }: { done: number; goal: number; unit: string }) {
-  const p = pace(done, goal)
-  if (p.phase === 'before') {
-    return (
-      <span className="pace-badge neutral" title={`Goal pace: ${((goal / 365) * 7).toFixed(1)} ${unit} a week`}>
-        Starts in {p.daysUntilStart}d · {((goal / 365) * 7).toFixed(1)}/wk
-      </span>
-    )
-  }
-  if (done >= goal) return <span className="pace-badge good">✓ Goal reached</span>
-  const ahead = p.diff >= 0
-  return (
-    <span
-      className={`pace-badge ${ahead ? 'good' : 'behind'}`}
-      title={`On-pace mark: ${p.expected}. Need about ${p.perWeekNeeded.toFixed(1)} ${unit} a week to finish.`}
-    >
-      {ahead ? '▲' : '▼'} {Math.abs(p.diff)} {ahead ? 'ahead' : 'behind'}
-    </span>
-  )
-}
-
-/** 12-month mini bar chart; single series, hover/focus tooltips, hidden table for screen readers. */
+/** Last-12-months mini bar chart (oldest first, this month last); hover/focus tooltips, hidden table for screen readers. */
 export function Spark({ counts, unit, label }: { counts: number[]; unit: string; label: string }) {
   const max = Math.max(1, ...counts)
-  const nowMonth = new Date().getFullYear() === YEAR ? new Date().getMonth() : -1
+  const months = last12Months()
+  const name = (i: number) => `${months[i].label} ${months[i].year}`
+  const nowIdx = months.length - 1
   return (
     <figure className="spark" style={{ margin: 0 }} aria-label={label}>
       <div className="spark-bars">
         {counts.map((c, i) => (
-          <div key={i} className={`spark-col ${i === nowMonth ? 'now' : ''}`} tabIndex={0} aria-label={`${MONTHS[i]}: ${c} ${unit}`}>
+          <div key={months[i].key} className={`spark-col ${i === nowIdx ? 'now' : ''}`} tabIndex={0} aria-label={`${name(i)}: ${c} ${unit}`}>
             <span className="tip">
-              {MONTHS[i]} · {c} {unit}
+              {name(i)} · {c} {unit}
             </span>
             <div className={`spark-bar ${c === 0 ? 'zero' : ''}`} style={c ? { height: `${(c / max) * 100}%` } : undefined} />
           </div>
         ))}
       </div>
       <div className="spark-labels" aria-hidden>
-        {MONTHS.map((m, i) => (
-          <span key={m} className={i === nowMonth ? 'now' : ''}>
-            {m[0]}
+        {months.map((m, i) => (
+          <span key={m.key} className={i === nowIdx ? 'now' : ''}>
+            {m.label[0]}
           </span>
         ))}
       </div>
@@ -85,8 +65,8 @@ export function Spark({ counts, unit, label }: { counts: number[]; unit: string;
         <caption>{label}</caption>
         <tbody>
           {counts.map((c, i) => (
-            <tr key={i}>
-              <th>{MONTHS[i]}</th>
+            <tr key={months[i].key}>
+              <th>{name(i)}</th>
               <td>{c}</td>
             </tr>
           ))}

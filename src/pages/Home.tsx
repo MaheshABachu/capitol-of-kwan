@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { aims, goals2027, prayer, scrolls, scrollsTitle } from '../data/principles'
+import { aims, goals, prayer, scrolls, scrollsTitle } from '../data/principles'
 
 const toRoman = (n: number) =>
   ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n - 1] ?? String(n)
@@ -8,7 +8,7 @@ export default function Home() {
   return (
     <div className="landing">
       <section className="hero">
-        <p className="eyebrow">The year of our resolve · 2027</p>
+        <p className="eyebrow">A life of resolve</p>
         <h1 className="title">
           Capitol <em>of</em> Kwan
         </h1>
@@ -74,9 +74,9 @@ export default function Home() {
       </section>
 
       <section className="section">
-        <h2 className="section-title">2027 Goals</h2>
+        <h2 className="section-title">Goals</h2>
         <dl className="goals">
-          {goals2027.map((g) => (
+          {goals.map((g) => (
             <div key={g.pillar} className="pillar">
               <dt>{g.pillar}</dt>
               {g.items.map((item) => (
@@ -88,7 +88,7 @@ export default function Home() {
       </section>
 
       <section className="cta">
-        <p>Track books, films, music, guitar, trips and faith through 2027.</p>
+        <p>Track books, films, music, guitar, trips, faith and health, for good.</p>
         <Link to="/signin">Sign in to start</Link>
       </section>
     </div>
