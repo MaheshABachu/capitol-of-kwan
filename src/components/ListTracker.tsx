@@ -29,6 +29,8 @@ type Sort = 'list' | 'recent' | 'rating' | 'title'
 /** Latest thing that happened to an item: finished, started, else added. Dates and timestamps compare as ISO strings. */
 const recentKey = (i: Item) => i.finishedOn ?? i.startedOn ?? i.createdAt ?? ''
 
+const an = (w: string) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`)
+
 const withScheme = (l?: string) => (!l ? undefined : /^https?:\/\//i.test(l) ? l : `https://${l}`)
 
 export default function ListTracker({ config }: { config: ListConfig }) {
@@ -74,7 +76,30 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // When an item changes status it may no longer belong in the open tab. Keep it in place for a
+  // moment (so the check animation is seen), then let it go, and say where it went, with Undo.
+  const [lingering, setLingering] = useState<Set<string>>(new Set())
+  const [toast, setToast] = useState<{ id: number; text: string; undo?: () => void; view?: string; rateId?: string } | null>(null)
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 6000)
+    return () => clearTimeout(t)
+  }, [toast])
+
   const setStatus = (it: Item, status: ItemStatus) => {
+    if (status === it.status) return
+    const before: Partial<Item> = { status: it.status, startedOn: it.startedOn, finishedOn: it.finishedOn }
+    if (filter !== 'all' && status !== filter && !query) {
+      setLingering((s) => new Set(s).add(it.id))
+      setTimeout(() => setLingering((s) => { const n = new Set(s); n.delete(it.id); return n }), 1100)
+    }
+    setToast({
+      id: Date.now(),
+      text: `“${it.title}” moved to ${label(status)}`,
+      view: filter !== 'all' && status !== filter ? status : undefined,
+      undo: () => update(it.id, before),
+      rateId: status === 'done' && !it.rating ? it.id : undefined,
+    })
     const patch: Partial<Item> = { status }
     if (status === 'done' && !it.finishedOn) patch.finishedOn = todayISO()
     if (status !== 'done') patch.finishedOn = undefined
@@ -84,7 +109,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
 
   const finished = items.filter((i) => i.status === 'done')
   const lastYear = finished.filter((i) => inLast12Months(i.finishedOn)).length
-  const rated = items.filter((i) => i.status === 'done' && i.rating)
+  const rated = items.filter((i) => i.rating)
   const avg = rated.length ? rated.reduce((s, i) => s + (i.rating ?? 0), 0) / rated.length : 0
   const counts: Record<string, number> = { all: items.length }
   for (const s of statuses) counts[s.id] = items.filter((i) => i.status === s.id).length
@@ -93,10 +118,10 @@ export default function ListTracker({ config }: { config: ListConfig }) {
     const q = query.trim().toLowerCase()
     return items.filter(
       (i) =>
-        (q ? true : filter === 'all' || i.status === filter) &&
+        (q ? true : filter === 'all' || i.status === filter || lingering.has(i.id)) &&
         (!q || i.title.toLowerCase().includes(q) || i.creator?.toLowerCase().includes(q)),
     )
-  }, [items, filter, query])
+  }, [items, filter, query, lingering])
 
   // A sort that can't reorder this view (nothing rated; no dates to tell apart) is greyed out.
   const canSort: Record<Sort, boolean> = {
@@ -115,8 +140,13 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   }, [filtered, activeSort])
 
   const lookup = lookups[config.kind]
-  const [view, setView] = useSetting<'list' | 'grid'>(`${config.kind}:view`, 'list')
+  const [view, setView] = useSetting<'list' | 'grid'>(`${config.kind}:view`, 'grid')
   const grid = !!lookup && view === 'grid'
+  // Opening details in the grid: bring the panel (it sits below the cover's row) into view.
+  useEffect(() => {
+    if (!openId || !grid) return
+    requestAnimationFrame(() => listRef.current?.querySelector('.cover-detail')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+  }, [openId, grid])
   const retryCover = useCoverBackfill(config.kind, items, visible, update, grid && !loading)
 
   // Quick add
@@ -158,13 +188,21 @@ export default function ListTracker({ config }: { config: ListConfig }) {
   }, [newTitle, lookup])
 
   const onList = (s: Suggestion) => items.some((i) => i.title.toLowerCase() === s.title.toLowerCase())
+  // Choosing a search result adds it straight away (one tap), with its cover.
   const pickSug = (s: Suggestion) => {
-    picked.current = s.title
-    setNewImage(s.image)
-    setNewTitle(s.title)
-    if (s.creator) setNewCreator(s.creator)
+    picked.current = ''
     setSugs([])
     setSugOpen(false)
+    if (onList(s)) {
+      setToast({ id: Date.now(), text: `“${s.title}” is already on your list` })
+      return
+    }
+    add([{ title: s.title, creator: s.creator, image: s.image }])
+    setToast({ id: Date.now(), text: `Added “${s.title}”` })
+    setNewTitle('')
+    setNewCreator('')
+    setNewImage(undefined)
+    if (filter !== 'all' && filter !== backlog) setFilter(backlog)
     addRef.current?.focus()
   }
   const showSugs = sugOpen && newTitle.trim().length >= 2 && (sugs.length > 0 || sugState !== 'idle')
@@ -222,6 +260,18 @@ export default function ListTracker({ config }: { config: ListConfig }) {
 
   const detail = (it: Item) => (
             <div className="row-detail">
+              <label className="field wide">
+                <span>Title</span>
+                <DraftField value={it.title} onSave={(title) => title && update(it.id, { title })} />
+              </label>
+              <label className="field">
+                <span>Status</span>
+                <select className="input" value={it.status} onChange={(e) => setStatus(it, e.target.value as ItemStatus)}>
+                  {statuses.map((s) => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </select>
+              </label>
               <label className="field">
                 <span>{config.creatorLabel}</span>
                 <DraftField value={it.creator} onSave={(creator) => update(it.id, { creator })} />
@@ -257,15 +307,19 @@ export default function ListTracker({ config }: { config: ListConfig }) {
                 </label>
               )}
               {lookup && (
-                <label className="field wide">
-                  <span>Cover image</span>
-                  <span style={{ display: 'flex', gap: 6 }}>
-                    <DraftField placeholder="https://… (blank = none)" value={it.image || undefined} onSave={(image) => update(it.id, { image: withScheme(image) ?? '' })} />
+                <div className="field wide">
+                  <span>Cover</span>
+                  <div className="cover-edit">
+                    {it.image ? <img src={it.image} alt="" className="cover-thumb" /> : <span className="cover-thumb none"><Icon name="image" /></span>}
                     <button type="button" className="btn sm" onClick={() => retryCover(it.id)} title="Search for a cover again">
-                      <Icon name="image_search" size="sm" /> Find
+                      <Icon name="image_search" size="sm" /> {it.image ? 'Find a different one' : 'Find a cover'}
                     </button>
-                  </span>
-                </label>
+                    <details className="cover-link">
+                      <summary>Use my own image link</summary>
+                      <DraftField placeholder="https://… (blank = no cover)" value={it.image || undefined} onSave={(image) => update(it.id, { image: withScheme(image) ?? '' })} />
+                    </details>
+                  </div>
+                </div>
               )}
               <label className="field wide">
                 <span>Notes</span>
@@ -297,7 +351,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         actions={
           config.allowRandomPick && (
             <button className="btn" onClick={pickRandom} disabled={!counts[backlog]}>
-              <Icon name="shuffle" size="sm" /> Pick one
+              <Icon name="shuffle" size="sm" /> Pick one for me
             </button>
           )
         }
@@ -324,7 +378,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         <input
           ref={addRef}
           className="input main"
-          placeholder={lookup ? `Add a ${noun.one}: type to search…` : `Add a ${noun.one}…`}
+          placeholder={lookup ? `Add ${an(noun.one)}: type to search…` : `Add ${an(noun.one)}…`}
           value={newTitle}
           onChange={(e) => {
             setNewTitle(e.target.value)
@@ -414,8 +468,8 @@ export default function ListTracker({ config }: { config: ListConfig }) {
           )}
           <select className="select sm" value={activeSort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">
             <option value="list">List order</option>
-            <option value="recent" disabled={!canSort.recent}>{canSort.recent ? 'Recent' : 'Recent (no dates here)'}</option>
-            <option value="rating" disabled={!canSort.rating}>{canSort.rating ? 'Rating' : 'Rating (none rated here)'}</option>
+            <option value="recent" disabled={!canSort.recent}>Most recent (finished, started or added)</option>
+            <option value="rating" disabled={!canSort.rating}>{canSort.rating ? 'Highest rated' : 'Highest rated (nothing rated here)'}</option>
             <option value="title" disabled={!canSort.title}>A–Z</option>
           </select>
         </div>
@@ -425,7 +479,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
         {loading && <li className="empty">Loading…</li>}
         {!loading && !items.length && (
           <li className="empty">
-            <p>Nothing here yet. Add a {noun.one} above, or start from the starter list.</p>
+            <p>Nothing here yet. Add {an(noun.one)} above, or load a sample list to try it out.</p>
             <button className="btn accent" onClick={loadSeed} disabled={seeding}>
               {seeding ? 'Loading…' : `${config.seedLabel} · ${config.seed.length}`}
             </button>
@@ -441,7 +495,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
               <Fragment key={it.id}>
                 <li
                   data-id={it.id}
-                  className={`cover-card ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''}`}
+                  className={`cover-card ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''} ${lingering.has(it.id) ? 'leaving' : ''}`}
                   onAnimationEnd={() => setFlashId(null)}
                 >
                   <button className="cover" onClick={() => setOpenId(open ? null : it.id)} aria-expanded={open} aria-label={`${it.title}: details`}>
@@ -492,7 +546,7 @@ export default function ListTracker({ config }: { config: ListConfig }) {
             <li
               key={it.id}
               data-id={it.id}
-              className={`row ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''}`}
+              className={`row ${it.status} ${open ? 'open' : ''} ${flashId === it.id ? 'flash' : ''} ${lingering.has(it.id) ? 'leaving' : ''}`}
               onAnimationEnd={() => setFlashId(null)}
             >
               <div className="row-main">
@@ -553,11 +607,27 @@ export default function ListTracker({ config }: { config: ListConfig }) {
       {!!items.length && (
         <div className="list-foot">
           <span>
-            {visible.length} of {items.length} {noun.many}
+            {visible.length} of {items.length} {items.length === 1 ? noun.one : noun.many}
           </span>
           <span>
             <span className="kbd">n</span> add · <span className="kbd">/</span> search · <span className="kbd">esc</span> close
           </span>
+        </div>
+      )}
+
+      {toast && (
+        <div className="toast" role="status" key={toast.id}>
+          <span>{toast.text}</span>
+          {toast.rateId && (
+            <Stars value={items.find((i) => i.id === toast.rateId)?.rating} onChange={(rating) => { update(toast.rateId!, { rating }); setToast(null) }} />
+          )}
+          {toast.view && (
+            <button className="linkish" onClick={() => { setFilter(toast.view!); setToast(null) }}>View</button>
+          )}
+          {toast.undo && (
+            <button className="linkish" onClick={() => { toast.undo!(); setToast(null) }}>Undo</button>
+          )}
+          <button className="btn ghost sm icon" onClick={() => setToast(null)} aria-label="Dismiss"><Icon name="close" size="sm" /></button>
         </div>
       )}
     </div>
