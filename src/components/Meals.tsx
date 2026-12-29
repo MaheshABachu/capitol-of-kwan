@@ -9,6 +9,13 @@ import DraftField from './DraftField'
 import Icon from './Icon'
 import { Metric, ProgressBar } from './ui'
 
+const MACROS = [
+  { id: 'protein', label: 'Protein' },
+  { id: 'carbs', label: 'Carbs' },
+  { id: 'fat', label: 'Fat' },
+] as const
+const NO_MACROS = { protein: '', carbs: '', fat: '' }
+
 const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max)
 const weekday = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number)
@@ -23,7 +30,7 @@ export default function Meals() {
   const [meal, setMeal] = useState<MealKind>(() => mealForHour(new Date().getHours()))
   const [name, setName] = useState('')
   const [calories, setCalories] = useState('')
-  const [protein, setProtein] = useState('')
+  const [macros, setMacros] = useState(NO_MACROS)
   /** The numbers came from an earlier entry, not from typing. */
   const [filled, setFilled] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -49,29 +56,30 @@ export default function Meals() {
   const typeName = (v: string) => {
     setName(v)
     const known = before.get(v.trim().toLowerCase())
-    if (known && (filled || (!calories && !protein))) {
+    if (known && (filled || (!calories && MACROS.every((x) => !macros[x.id])))) {
       setCalories(known.calories?.toString() ?? '')
-      setProtein(known.protein?.toString() ?? '')
+      setMacros({ protein: known.protein?.toString() ?? '', carbs: known.carbs?.toString() ?? '', fat: known.fat?.toString() ?? '' })
       setFilled(true)
     } else if (!known && filled) {
       // It's a different food now, so its numbers no longer apply.
       setCalories('')
-      setProtein('')
+      setMacros(NO_MACROS)
       setFilled(false)
     }
   }
 
+  const grams = (v: string) => (v ? Number(v) : undefined)
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!name.trim() || saving) return
     setSaving(true)
-    const saved = await add({ day, meal, name: name.trim(), calories: calories ? Number(calories) : undefined, protein: protein ? Number(protein) : undefined })
+    const saved = await add({ day, meal, name: name.trim(), calories: calories ? Number(calories) : undefined, protein: grams(macros.protein), carbs: grams(macros.carbs), fat: grams(macros.fat) })
     setSaving(false)
     if (!saved) return
     showToast({ text: `Logged “${name.trim()}”${day === today ? '' : ` on ${formatShortDate(day)}`}` })
     setName('')
     setCalories('')
-    setProtein('')
+    setMacros(NO_MACROS)
     setFilled(false)
     nameRef.current?.focus()
   }
@@ -94,7 +102,9 @@ export default function Meals() {
           {uncounted > 0 && <span className="metric-note">{uncounted} without calories</span>}
         </div>
         {goal ? <Metric label={total > goal ? 'Over goal' : 'Left'} value={Math.abs(goal - total).toLocaleString()} /> : null}
-        <Metric label="Protein" value={<>{eaten.reduce((n, m) => n + (m.protein ?? 0), 0)}<small> g</small></>} />
+        {MACROS.map((x) => (
+          <Metric key={x.id} label={x.label} value={<>{eaten.reduce((n, m) => n + (m[x.id] ?? 0), 0)}<small> g</small></>} />
+        ))}
         <Metric label="7-day average" value={average === undefined ? '—' : average.toLocaleString()} note="Days with calories logged" />
         <span className="spacer" />
         <label className="field goal-field">
@@ -146,10 +156,12 @@ export default function Meals() {
             <span>Calories</span>
             <input className="input" inputMode="numeric" value={calories} onChange={(e) => { setCalories(digits(e.target.value, 4)); setFilled(false) }} />
           </label>
-          <label className="field">
-            <span>Protein (g)</span>
-            <input className="input" inputMode="numeric" placeholder="Optional" value={protein} onChange={(e) => { setProtein(digits(e.target.value, 3)); setFilled(false) }} />
-          </label>
+          {MACROS.map((x) => (
+            <label key={x.id} className="field">
+              <span>{x.label} (g)</span>
+              <input className="input" inputMode="numeric" value={macros[x.id]} onChange={(e) => { setMacros({ ...macros, [x.id]: digits(e.target.value, 3) }); setFilled(false) }} />
+            </label>
+          ))}
           <button className="btn primary" type="submit" disabled={!name.trim() || saving}><Icon name="add" size="sm" /> Log</button>
         </div>
       </form>
@@ -171,7 +183,7 @@ export default function Meals() {
               <ul className="mini-list">
                 {list.map((m) => (
                   <li key={m.id} className="mini-row workout-row">
-                    <span className="mini-title">{m.name}{m.protein !== undefined && <small>{m.protein} g protein</small>}</span>
+                    <span className="mini-title">{m.name}<small>{MACROS.filter((x) => m[x.id] !== undefined).map((x) => `${m[x.id]} g ${x.label.toLowerCase()}`).join(' · ')}</small></span>
                     <span className="muted">{m.calories === undefined ? 'no calories' : `${m.calories.toLocaleString()} cal${m.estimated ? ' (est.)' : ''}`}</span>
                     <button className="btn ghost sm icon x" onClick={() => remove(m)} aria-label={`Delete ${m.name}`}>
                       <Icon name="close" size="sm" />

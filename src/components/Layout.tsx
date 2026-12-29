@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { trackers } from '../data/trackers'
 import { signOut, useAuth } from '../lib/auth'
 import { useSidebar } from '../lib/prefs'
+import { useDragSort, useSlide } from '../lib/slide'
 import { useTheme } from '../lib/theme'
 import Icon from './Icon'
 import Toaster from './Toaster'
@@ -12,10 +13,9 @@ export default function Layout() {
   const [theme, toggleTheme] = useTheme()
   const dark = theme === 'dark'
   const { items, move, loading: prefsLoading } = useSidebar()
-  const [dragging, setDragging] = useState<string | null>(null)
-  const [over, setOver] = useState<string | null>(null)
   const { pathname } = useLocation()
   const navRef = useRef<HTMLElement>(null)
+  const { dragging, order: preview, start } = useDragSort(navRef, items.map((t) => t.id), move)
   // On phones the nav is a sideways strip: keep the current page's tab in view.
   useEffect(() => {
     navRef.current?.querySelector('.nav-item.active')?.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -23,8 +23,9 @@ export default function Layout() {
   }, [pathname])
   // Signed out: show every section as a preview. Signed in: only the ones added (once known).
   const ready = session
-    ? prefsLoading ? [] : items
+    ? prefsLoading ? [] : preview ? [...items].sort((a, b) => preview.indexOf(a.id) - preview.indexOf(b.id)) : items
     : trackers.filter((t) => t.ready).map((t) => ({ id: t.slug, name: t.name, icon: t.icon, to: `/${t.slug}` }))
+  useSlide(navRef, ready.map((t) => t.id).join())
   const soon = trackers.filter((t) => !t.ready)
   const nav = ({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`
 
@@ -47,28 +48,12 @@ export default function Layout() {
         {ready.map((t) => (
           <NavLink
             key={t.id}
+            data-slide={t.id}
             to={t.to}
-            className={({ isActive }) => `${nav({ isActive })} ${dragging === t.id ? 'dragging' : ''} ${over === t.id && dragging !== t.id ? 'drop' : ''}`}
+            className={({ isActive }) => `${nav({ isActive })} ${dragging === t.id ? 'dragging' : ''}`}
             title={session ? 'Drag to reorder' : undefined}
-            draggable={!!session}
-            onDragStart={(e) => {
-              e.dataTransfer.effectAllowed = 'move'
-              setDragging(t.id)
-            }}
-            onDragOver={(e) => {
-              if (!dragging) return
-              e.preventDefault()
-              setOver(t.id)
-            }}
-            onDrop={(e) => {
-              if (!dragging) return
-              e.preventDefault()
-              move(dragging, t.id)
-            }}
-            onDragEnd={() => {
-              setDragging(null)
-              setOver(null)
-            }}
+            draggable={false}
+            onPointerDown={session ? (e) => start(e, t.id) : undefined}
           >
             <Icon name={t.icon} /> {t.name}
           </NavLink>

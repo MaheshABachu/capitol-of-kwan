@@ -1,8 +1,10 @@
+import { useRef } from 'react'
 import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { PageHeader } from '../components/ui'
 import { trackers } from '../data/trackers'
 import { useHidden, useSidebar } from '../lib/prefs'
+import { useSlide } from '../lib/slide'
 import { useTextSize, useTheme } from '../lib/theme'
 
 /** One on/off row. */
@@ -22,6 +24,8 @@ function Toggle({ label, hint, on, onChange, icon }: { label: string; hint?: str
 export default function Settings() {
   const { isShown, setShown } = useHidden()
   const { items, move } = useSidebar()
+  const orderRef = useRef<HTMLUListElement>(null)
+  useSlide(orderRef, items.map((i) => i.id).join())
   const [theme, toggleTheme] = useTheme()
   const [size, setSize] = useTextSize()
 
@@ -48,9 +52,9 @@ export default function Settings() {
       <section className="card settings-card">
         <h2 className="card-title">Sidebar order</h2>
         <p className="hint">Move sections up or down here. With a mouse, you can also drag them in the sidebar.</p>
-        <ul className="mini-list">
+        <ul className="mini-list" ref={orderRef}>
           {items.map((s, i) => (
-            <li key={s.id} className="mini-row">
+            <li key={s.id} data-slide={s.id} className="mini-row">
               <Icon name={s.icon} size="sm" />
               <span className="mini-title">{s.name}</span>
               <button className="btn ghost sm icon" disabled={i === 0} onClick={() => move(s.id, items[i - 1].id)} aria-label={`Move ${s.name} up`}><Icon name="arrow_upward" size="sm" /></button>

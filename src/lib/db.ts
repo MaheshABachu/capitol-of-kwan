@@ -605,12 +605,12 @@ export function useWorkouts() {
 
 /* ---------------- Meals ---------------- */
 
-/** Something eaten. Calories are left out when they aren't known; protein is in grams. */
-export type Meal = { id: string; day: string; meal: MealKind; name: string; calories?: number; protein?: number; /** The numbers are Claude's guess. */ estimated?: boolean; createdAt: string }
+/** Something eaten. Calories are left out when they aren't known; protein, carbs and fat are in grams. */
+export type Meal = { id: string; day: string; meal: MealKind; name: string; calories?: number; protein?: number; carbs?: number; fat?: number; /** The numbers are Claude's guess. */ estimated?: boolean; createdAt: string }
 
-type MealRow = { id: string; day: string; meal: MealKind; name: string; calories: number | null; protein: number | null; estimated: boolean; created_at: string }
+type MealRow = { id: string; day: string; meal: MealKind; name: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; estimated: boolean; created_at: string }
 
-const MEAL_COLS = 'id,day,meal,name,calories,protein,estimated,created_at'
+const MEAL_COLS = 'id,day,meal,name,calories,protein,carbs,fat,estimated,created_at'
 const mealFromRow = (r: MealRow): Meal => ({
   id: r.id,
   day: r.day,
@@ -618,6 +618,8 @@ const mealFromRow = (r: MealRow): Meal => ({
   name: r.name,
   calories: r.calories ?? undefined,
   protein: r.protein ?? undefined,
+  carbs: r.carbs ?? undefined,
+  fat: r.fat ?? undefined,
   estimated: r.estimated,
   createdAt: r.created_at,
 })
@@ -651,7 +653,7 @@ export function useMeals(since?: string) {
     async (m: Omit<Meal, 'id' | 'createdAt'>) => {
       const res = await supabase
         .from('meals')
-        .insert({ day: m.day, meal: m.meal, name: m.name, calories: m.calories ?? null, protein: m.protein ?? null })
+        .insert({ day: m.day, meal: m.meal, name: m.name, calories: m.calories ?? null, protein: m.protein ?? null, carbs: m.carbs ?? null, fat: m.fat ?? null })
         .select(MEAL_COLS)
       if (check(res)) setMeals((prev) => [...(res.data as MealRow[]).map(mealFromRow), ...prev].sort(newestMeal))
       return !res.error

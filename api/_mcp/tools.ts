@@ -374,28 +374,30 @@ export function buildServer(db: SupabaseClient, userId: string) {
     {
       title: 'Log a meal',
       description:
-        "Record something the user ate, with calories and protein. If they don't give calories, estimate them from the food and portion, set estimated to true, and tell them it's an estimate. Returns the day's total and what's left of their goal.",
+        "Record something the user ate, with calories, protein, carbs and fat. For any of these they don't give, estimate it from the food and portion, set estimated to true, and tell them it's an estimate. Returns the day's total and what's left of their goal.",
       inputSchema: {
         name: z.string().trim().min(1).max(200).describe('What they ate, e.g. "Burrito bowl"'),
         meal: z.enum(MEALS),
         calories: z.number().int().min(0).max(20000).optional(),
         protein: z.number().int().min(0).max(2000).optional().describe('Grams'),
+        carbs: z.number().int().min(0).max(2000).optional().describe('Grams'),
+        fat: z.number().int().min(0).max(2000).optional().describe('Grams'),
         estimated: z.boolean().default(false).describe('true if you worked out any of the numbers rather than the user giving them'),
         date: isoDate.optional(),
       },
     },
-    async ({ name, meal, calories, protein, estimated, date }) => {
+    async ({ name, meal, calories, protein, carbs, fat, estimated, date }) => {
       const day = date ?? today()
       const res = await db
         .from('meals')
-        .insert({ day, meal, name, calories: calories ?? null, protein: protein ?? null, estimated })
-        .select('day,meal,name,calories,protein,estimated')
+        .insert({ day, meal, name, calories: calories ?? null, protein: protein ?? null, carbs: carbs ?? null, fat: fat ?? null, estimated })
+        .select('day,meal,name,calories,protein,carbs,fat,estimated')
         .single()
       if (res.error) return fail(res.error.message)
       // The meal is saved by now: a failed total must not look like a failed log, or it gets logged twice.
       const summary = await mealDays(db, day, day).then((d) => d[0], () => undefined)
       const goal = await calorieGoal(db)
-      return ok({ logged: res.data, dayTotal: summary && { calories: summary.calories, protein: summary.protein }, goal, left: goal && summary ? goal - summary.calories : undefined })
+      return ok({ logged: res.data, dayTotal: summary && { calories: summary.calories, protein: summary.protein, carbs: summary.carbs, fat: summary.fat }, goal, left: goal && summary ? goal - summary.calories : undefined })
     },
   )
 
@@ -403,7 +405,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
     'get_meals',
     {
       title: 'Meals and calories',
-      description: "What the user ate, with calorie and protein totals per day, their daily calorie goal and what's left of it on the last day asked for.",
+      description: "What the user ate, with calorie, protein, carb and fat totals per day, their daily calorie goal and what's left of it on the last day asked for.",
       inputSchema: { days: z.number().int().min(1).max(31).default(1).describe('How many days, ending on date'), date: isoDate.optional() },
       annotations: { readOnlyHint: true },
     },
@@ -444,24 +446,26 @@ const daysBetween = (a: string, b: string) => Math.round((+new Date(`${b}T00:00:
 
 const calorieGoal = async (db: SupabaseClient) => (await setting<number | null>(db, 'health:calorie-goal')) ?? undefined
 
-type MealRow = { day: string; meal: string; name: string; calories: number | null; protein: number | null; estimated: boolean }
+type MealRow = { day: string; meal: string; name: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; estimated: boolean }
 
 /** Meals grouped by day, newest day first, with totals. */
 async function mealDays(db: SupabaseClient, from: string, to: string) {
   const { data, error } = await db
     .from('meals')
-    .select('day,meal,name,calories,protein,estimated')
+    .select('day,meal,name,calories,protein,carbs,fat,estimated')
     .gte('day', from)
     .lte('day', to)
     .order('day', { ascending: false })
     .order('created_at')
   if (error) throw new Error(error.message)
-  const days = new Map<string, { day: string; calories: number; protein: number; withoutCalories: number; meals: Omit<MealRow, 'day'>[] }>()
+  const days = new Map<string, { day: string; calories: number; protein: number; carbs: number; fat: number; withoutCalories: number; meals: Omit<MealRow, 'day'>[] }>()
   for (const { day, ...m } of (data ?? []) as MealRow[]) {
-    if (!days.has(day)) days.set(day, { day, calories: 0, protein: 0, withoutCalories: 0, meals: [] })
+    if (!days.has(day)) days.set(day, { day, calories: 0, protein: 0, carbs: 0, fat: 0, withoutCalories: 0, meals: [] })
     const d = days.get(day)!
     d.calories += m.calories ?? 0
     d.protein += m.protein ?? 0
+    d.carbs += m.carbs ?? 0
+    d.fat += m.fat ?? 0
     if (m.calories === null) d.withoutCalories++
     d.meals.push(m)
   }
