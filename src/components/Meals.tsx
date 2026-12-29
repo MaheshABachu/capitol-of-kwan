@@ -1,7 +1,7 @@
 // Meals and calories: what was eaten each day, against an optional daily goal.
 import { useRef, useState } from 'react'
 import { useMeals, useSetting } from '../lib/db'
-import { CALORIE_GOAL, MEALS, lastNDays, mealForHour, sumCalories, type MealKind } from '../lib/health'
+import { CALORIE_GOAL, lastNDays, sumCalories } from '../lib/health'
 import { showToast } from '../lib/toast'
 import { formatDate, formatShortDate, todayISO } from '../lib/year'
 import DatePicker from './DatePicker'
@@ -27,7 +27,6 @@ export default function Meals() {
   const [goal, setGoal, goalState] = useSetting<number | null>(CALORIE_GOAL, null)
   const today = todayISO()
   const [day, setDay] = useState(today)
-  const [meal, setMeal] = useState<MealKind>(() => mealForHour(new Date().getHours()))
   const [name, setName] = useState('')
   const [calories, setCalories] = useState('')
   const [macros, setMacros] = useState(NO_MACROS)
@@ -73,7 +72,7 @@ export default function Meals() {
     e.preventDefault()
     if (!name.trim() || saving) return
     setSaving(true)
-    const saved = await add({ day, meal, name: name.trim(), calories: calories ? Number(calories) : undefined, protein: grams(macros.protein), carbs: grams(macros.carbs), fat: grams(macros.fat) })
+    const saved = await add({ day, name: name.trim(), calories: calories ? Number(calories) : undefined, protein: grams(macros.protein), carbs: grams(macros.carbs), fat: grams(macros.fat) })
     setSaving(false)
     if (!saved) return
     showToast({ text: `Logged “${name.trim()}”${day === today ? '' : ` on ${formatShortDate(day)}`}` })
@@ -135,13 +134,6 @@ export default function Meals() {
       </div>
 
       <form className="log-form" onSubmit={submit}>
-        <div className="seg" role="radiogroup" aria-label="Meal">
-          {MEALS.map((m) => (
-            <button key={m.id} type="button" role="radio" aria-checked={meal === m.id} className={meal === m.id ? 'on' : ''} onClick={() => setMeal(m.id)}>
-              <Icon name={m.icon} size="sm" /> {m.label}
-            </button>
-          ))}
-        </div>
         <div className="meal-fields">
           <label className="field food">
             <span>Food</span>
@@ -171,29 +163,17 @@ export default function Meals() {
       ) : !eaten.length ? (
         <p className="hint" style={{ marginTop: 12 }}>Nothing logged {day === today ? 'today' : 'that day'} yet. Foods you log are remembered, so next time their calories fill in.</p>
       ) : (
-        MEALS.map((k) => {
-          const list = eaten.filter((m) => m.meal === k.id).reverse()
-          if (!list.length) return null
-          return (
-            <div key={k.id} className="meal-group">
-              <div className="meal-group-head">
-                <span><Icon name={k.icon} size="sm" /> {k.label}</span>
-                <span>{sumCalories(list).toLocaleString()} cal</span>
-              </div>
-              <ul className="mini-list">
-                {list.map((m) => (
-                  <li key={m.id} className="mini-row workout-row">
-                    <span className="mini-title">{m.name}<small>{MACROS.filter((x) => m[x.id] !== undefined).map((x) => `${m[x.id]} g ${x.label.toLowerCase()}`).join(' · ')}</small></span>
-                    <span className="muted">{m.calories === undefined ? 'no calories' : `${m.calories.toLocaleString()} cal${m.estimated ? ' (est.)' : ''}`}</span>
-                    <button className="btn ghost sm icon x" onClick={() => remove(m)} aria-label={`Delete ${m.name}`}>
-                      <Icon name="close" size="sm" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )
-        })
+        <ul className="mini-list meal-list">
+          {[...eaten].reverse().map((m) => (
+            <li key={m.id} className="mini-row workout-row">
+              <span className="mini-title">{m.name}<small>{MACROS.filter((x) => m[x.id] !== undefined).map((x) => `${m[x.id]} g ${x.label.toLowerCase()}`).join(' · ')}</small></span>
+              <span className="muted">{m.calories === undefined ? 'no calories' : `${m.calories.toLocaleString()} cal${m.estimated ? ' (est.)' : ''}`}</span>
+              <button className="btn ghost sm icon x" onClick={() => remove(m)} aria-label={`Delete ${m.name}`}>
+                <Icon name="close" size="sm" />
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   )

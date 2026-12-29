@@ -6,6 +6,15 @@ import { useSetting } from '../lib/db'
 import { PRINCIPLES_DEFAULT, lineForToday, type Principles } from '../lib/principles'
 import { showToast } from '../lib/toast'
 
+const ROMAN: [number, string][] = [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
+const roman = (n: number) => {
+  let out = ''
+  for (const [v, r] of ROMAN) for (; n >= v; n -= v) out += r
+  return out
+}
+
+const BULLET = /^\s*[-•*]\s+/
+
 export default function PrinciplesPage() {
   const [p, setP, { loading }] = useSetting<Principles>('principles', PRINCIPLES_DEFAULT)
   const [editing, setEditing] = useState(false)
@@ -68,27 +77,44 @@ export default function PrinciplesPage() {
       ) : (
         <div className="stack">
           {today && (
-            <section className="card principle-today">
-              <span className="mini-label">Today · {today.number} of {p.lines.length}</span>
-              <p>{today.text}</p>
+            <section className="creed">
+              <span className="creed-label">Today’s line</span>
+              <blockquote>{today.text}</blockquote>
+              <span className="creed-count">{roman(today.number)} <i>of</i> {roman(p.lines.length)}</span>
             </section>
           )}
           {!!p.lines.length && (
-            <section className="card">
-              <h2 className="card-title"><Icon name="format_quote" /> Daily lines</h2>
-              <ol className="principle-lines">
-                {p.lines.map((l, i) => <li key={i} className={today?.number === i + 1 ? 'now' : ''}>{l}</li>)}
+            <section className="card creed-card">
+              <h2 className="creed-title">Daily lines</h2>
+              <ol className="creed-lines">
+                {p.lines.map((l, i) => {
+                  const now = today?.number === i + 1
+                  return (
+                    <li key={i} className={now ? 'now' : ''} aria-current={now || undefined}>
+                      <span className="creed-num" aria-hidden>{roman(i + 1)}</span>
+                      <span>{l}</span>
+                    </li>
+                  )
+                })}
               </ol>
             </section>
           )}
-          {p.notes.map((n) => (
-            <section className="card principle-note" key={n.id}>
-              {n.title && <h2 className="card-title">{n.title}</h2>}
-              {n.text.split(/\n\s*\n/).map((para, i) => (
-                <p key={i}>{para.split('\n').map((line, j) => <span key={j} className="line">{line}</span>)}</p>
+          {!!p.notes.length && (
+            <div className="creed-notes">
+              {p.notes.map((n) => (
+                <section className="card creed-card" key={n.id}>
+                  {n.title && <h2 className="creed-title">{n.title}</h2>}
+                  {n.text.split(/\n\s*\n/).map((para, i) => (
+                    <p key={i}>
+                      {para.split('\n').map((line, j) => (
+                        <span key={j} className={`line ${BULLET.test(line) ? 'bullet' : ''}`}>{line.replace(BULLET, '')}</span>
+                      ))}
+                    </p>
+                  ))}
+                </section>
               ))}
-            </section>
-          ))}
+            </div>
+          )}
         </div>
       )}
     </div>

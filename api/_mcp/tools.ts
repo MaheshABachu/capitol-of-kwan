@@ -9,7 +9,6 @@ import { findCover, lookups } from '../../src/lib/lookup.js'
 const KINDS = ['book', 'movie', 'album', 'song'] as const
 const STATUSES = ['todo', 'active', 'done', 'dropped'] as const
 const SPORTS = ['walk', 'run', 'bike', 'swim', 'lift', 'yoga', 'other'] as const
-const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const
 /** A built-in list, or the id ("c-…") of a list the user made. */
 type Kind = (typeof KINDS)[number] | `c-${string}`
 
@@ -301,7 +300,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
     {
       title: 'Log a workout',
       description:
-        'Record a training session: sport, minutes, optional distance in miles, and for lifting the exercises with sets, reps and weight. Habits the user linked to that sport (or to any workout) are ticked for the day.',
+        'Record a training session: sport, minutes, optional distance in miles, and for lifting the exercises with sets, reps and weight (no minutes). For a drop set, add "(drop set)" after the exercise name. Habits the user linked to that sport (or to any workout) are ticked for the day.',
       inputSchema: {
         sport: z.enum(SPORTS),
         minutes: z.number().int().min(1).max(1440).optional(),
@@ -322,11 +321,12 @@ export function buildServer(db: SupabaseClient, userId: string) {
       },
     },
     async ({ sport, minutes, distance_mi, exercises, notes, date }) => {
-      if (!minutes && !distance_mi && !exercises?.length) return fail('Give minutes, a distance or the exercises.')
+      if (sport === 'lift' && !exercises?.length && !notes) return fail('For lifting, give the exercises or a note.')
+      if (sport !== 'lift' && !minutes && !distance_mi) return fail('Give minutes or a distance.')
       const day = date ?? today()
       const res = await db
         .from('workouts')
-        .insert({ day, sport, minutes: minutes ?? null, distance: distance_mi ?? null, notes: notes ?? null, exercises: exercises?.length ? exercises : null })
+        .insert({ day, sport, minutes: sport === 'lift' ? null : minutes ?? null, distance: distance_mi ?? null, notes: notes ?? null, exercises: exercises?.length ? exercises : null })
         .select('id,day,sport,minutes,distance,notes,exercises')
         .single()
       if (res.error) return fail(res.error.message)
@@ -377,7 +377,6 @@ export function buildServer(db: SupabaseClient, userId: string) {
         "Record something the user ate, with calories, protein, carbs and fat. For any of these they don't give, estimate it from the food and portion, set estimated to true, and tell them it's an estimate. Returns the day's total and what's left of their goal.",
       inputSchema: {
         name: z.string().trim().min(1).max(200).describe('What they ate, e.g. "Burrito bowl"'),
-        meal: z.enum(MEALS),
         calories: z.number().int().min(0).max(20000).optional(),
         protein: z.number().int().min(0).max(2000).optional().describe('Grams'),
         carbs: z.number().int().min(0).max(2000).optional().describe('Grams'),
@@ -386,12 +385,12 @@ export function buildServer(db: SupabaseClient, userId: string) {
         date: isoDate.optional(),
       },
     },
-    async ({ name, meal, calories, protein, carbs, fat, estimated, date }) => {
+    async ({ name, calories, protein, carbs, fat, estimated, date }) => {
       const day = date ?? today()
       const res = await db
         .from('meals')
-        .insert({ day, meal, name, calories: calories ?? null, protein: protein ?? null, carbs: carbs ?? null, fat: fat ?? null, estimated })
-        .select('day,meal,name,calories,protein,carbs,fat,estimated')
+        .insert({ day, name, calories: calories ?? null, protein: protein ?? null, carbs: carbs ?? null, fat: fat ?? null, estimated })
+        .select('day,name,calories,protein,carbs,fat,estimated')
         .single()
       if (res.error) return fail(res.error.message)
       // The meal is saved by now: a failed total must not look like a failed log, or it gets logged twice.
@@ -446,13 +445,13 @@ const daysBetween = (a: string, b: string) => Math.round((+new Date(`${b}T00:00:
 
 const calorieGoal = async (db: SupabaseClient) => (await setting<number | null>(db, 'health:calorie-goal')) ?? undefined
 
-type MealRow = { day: string; meal: string; name: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; estimated: boolean }
+type MealRow = { day: string; name: string; calories: number | null; protein: number | null; carbs: number | null; fat: number | null; estimated: boolean }
 
 /** Meals grouped by day, newest day first, with totals. */
 async function mealDays(db: SupabaseClient, from: string, to: string) {
   const { data, error } = await db
     .from('meals')
-    .select('day,meal,name,calories,protein,carbs,fat,estimated')
+    .select('day,name,calories,protein,carbs,fat,estimated')
     .gte('day', from)
     .lte('day', to)
     .order('day', { ascending: false })

@@ -174,11 +174,27 @@ type LiftRow = { name: string; sets: string; reps: string; weight: string }
 const blankLift = (): LiftRow => ({ name: '', sets: '', reps: '', weight: '' })
 const num = (v: string) => (v ? Number(v) : undefined)
 
-/** "Squat 3×5 @ 185 lb" */
-const formatLift = (x: Exercise, unit: string) =>
-  [x.name, x.sets && x.reps ? `${x.sets}×${x.reps}` : x.sets ? `${x.sets} sets` : x.reps ? `${x.reps} reps` : '', x.weight ? `@ ${x.weight} ${unit}` : '']
-    .filter(Boolean)
-    .join(' ')
+type SetChip = { text: string; drop: boolean }
+
+/** One line per exercise with its sets in order; "(drop set)" entries join the exercise they belong to. */
+function groupLifts(list: Exercise[], unit: string) {
+  const groups = new Map<string, { name: string; sets: SetChip[] }>()
+  for (const x of list) {
+    const name = x.name.replace(/\s*\(drop ?sets?\)\s*$/i, '')
+    const key = name.toLowerCase()
+    if (!groups.has(key)) groups.set(key, { name, sets: [] })
+    const load = x.weight ? `${x.weight} ${unit}` : ''
+    const text = x.reps ? (load ? `${load} × ${x.reps}` : `${x.reps} reps`) : load
+    const drop = name !== x.name
+    const { sets } = groups.get(key)!
+    const n = x.sets ?? 1
+    // Sets with reps are drawn one by one; past a handful, or with no reps, they're counted instead.
+    if (x.reps && n <= 6) for (let i = 0; i < n; i++) sets.push({ text, drop })
+    else sets.push({ text: [x.sets ? `${n} ${n === 1 ? 'set' : 'sets'}` : '', text].filter(Boolean).join(' · '), drop })
+  }
+  return [...groups.values()]
+}
+const countSets = (list: { exercises?: Exercise[] }[]) => list.reduce((n, w) => n + (w.exercises ?? []).reduce((m, x) => m + (x.sets ?? 1), 0), 0)
 
 function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: string) => string[] }) {
   const { workouts, loading, error, add, remove } = useWorkouts()
@@ -195,19 +211,27 @@ function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: stri
   const sportInfo = SPORTS.find((s) => s.id === form.sport)!
 
   const monday = weekStart(today)
-  const thisWeek = workouts.filter((w) => w.day >= monday && w.day <= addDays(monday, 6))
-  const lastWeek = workouts.filter((w) => w.day >= addDays(monday, -7) && w.day < monday)
-  const mins = (list: typeof workouts) => list.reduce((s, w) => s + (w.minutes ?? 0), 0)
-  const totals = SPORTS.map((s) => {
-    const list = thisWeek.filter((w) => w.sport === s.id)
-    return { ...s, sessions: list.length, minutes: mins(list), distance: list.reduce((t, w) => t + (w.distance ?? 0), 0) }
-  }).filter((t) => t.sessions)
-  const yearCount = workouts.filter((w) => inLast12Months(w.day)).length
+  // The numbers below the form are for the sport picked in it.
+  const mine = workouts.filter((w) => w.sport === form.sport)
+  const thisWeek = mine.filter((w) => w.day >= monday && w.day <= addDays(monday, 6))
+  const lastWeek = mine.filter((w) => w.day >= addDays(monday, -7) && w.day < monday)
+  const lastYear = mine.filter((w) => inLast12Months(w.day))
+  const sessions = (list: typeof workouts) => <>{list.length}<small> {list.length === 1 ? 'session' : 'sessions'}</small></>
+  /** What a set of sessions adds up to: sets for lifting, distance and time for the rest. */
+  const amount = (list: typeof workouts) => {
+    if (form.sport === 'lift') {
+      const n = countSets(list)
+      return `${n} ${n === 1 ? 'set' : 'sets'}`
+    }
+    const distance = list.reduce((t, w) => t + (w.distance ?? 0), 0)
+    const minutes = list.reduce((t, w) => t + (w.minutes ?? 0), 0)
+    return [sportInfo.unit ? `${+distance.toFixed(1)} ${sportInfo.unit}` : '', formatMinutes(minutes)].filter(Boolean).join(' · ')
+  }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const minutes = form.minutes ? Math.round(Number(form.minutes)) : undefined
-    const distance = form.distance ? Number(form.distance) : undefined
+    const minutes = form.minutes && form.sport !== 'lift' ? Math.round(Number(form.minutes)) : undefined
+    const distance = form.distance && sportInfo.unit ? Number(form.distance) : undefined
     const exercises: Exercise[] =
       form.sport === 'lift'
         ? lifts.filter((l) => l.name.trim()).map((l) => ({ name: l.name.trim(), sets: num(l.sets), reps: num(l.reps), weight: num(l.weight) }))
@@ -232,7 +256,7 @@ function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: stri
         </div>
         {error && <div className="alert">Couldn’t save: {error}</div>}
         <form className="log-form" onSubmit={submit}>
-          <div className="seg" role="radiogroup" aria-label="Sport">
+          <div className="seg sport-pick" role="radiogroup" aria-label="Sport">
             {SPORTS.map((s) => (
               <button key={s.id} type="button" role="radio" aria-checked={form.sport === s.id} className={form.sport === s.id ? 'on' : ''} onClick={() => setForm({ ...form, sport: s.id })}>
                 <Icon name={s.icon} size="sm" /> {s.label}
@@ -244,10 +268,12 @@ function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: stri
               <span>Day</span>
               <DatePicker size="sm" value={form.day} max={today} clearable={false} onChange={(day) => setForm({ ...form, day: day ?? today })} aria-label="Day" />
             </label>
-            <label className="field">
-              <span>Minutes</span>
-              <input className="input sm" inputMode="numeric" value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value.replace(/[^\d]/g, '') })} />
-            </label>
+            {form.sport !== 'lift' && (
+              <label className="field">
+                <span>Minutes</span>
+                <input className="input sm" inputMode="numeric" value={form.minutes} onChange={(e) => setForm({ ...form, minutes: e.target.value.replace(/[^\d]/g, '') })} />
+              </label>
+            )}
             {sportInfo.unit && (
               <label className="field">
                 <span>{sportInfo.unit === 'yd' ? 'Yards' : 'Miles'}</span>
@@ -292,23 +318,13 @@ function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: stri
           <button className="btn primary sm" type="submit"><Icon name="add" size="sm" /> Log {sportInfo.label.toLowerCase()}</button>
         </form>
 
-        <div className="summary" style={{ marginTop: 14 }}>
-          <Metric label="This week" value={<>{thisWeek.length}<small> {thisWeek.length === 1 ? 'session' : 'sessions'}</small></>} note={formatMinutes(mins(thisWeek))} />
-          <Metric label="Last week" value={<>{lastWeek.length}<small> {lastWeek.length === 1 ? 'session' : 'sessions'}</small></>} note={formatMinutes(mins(lastWeek))} />
-          <Metric label="Last 12 months" value={<>{yearCount}<small> {yearCount === 1 ? 'session' : 'sessions'}</small></>} />
+        <div className="summary training-stats">
+          <Metric label="This week" value={sessions(thisWeek)} note={amount(thisWeek)} />
+          <Metric label="Last week" value={sessions(lastWeek)} note={amount(lastWeek)} />
+          <Metric label="Last 12 months" value={sessions(lastYear)} note={amount(lastYear)} />
           <span className="spacer" />
-          <Spark counts={perMonth(workouts.map((w) => w.day))} unit="sessions" label="Training sessions per month, last 12 months" />
+          <Spark counts={perMonth(mine.map((w) => w.day))} unit="sessions" label={`${sportInfo.label} sessions per month, last 12 months`} />
         </div>
-        {!!totals.length && (
-          <ul className="mini-list" style={{ marginTop: 8 }}>
-            {totals.map((t) => (
-              <li key={t.id} className="mini-row">
-                <span className="mini-title"><Icon name={t.icon} size="sm" /> {t.label}<small>{t.sessions}×</small></span>
-                <span className="muted">{t.distance ? `${+t.distance.toFixed(1)} ${t.unit} · ` : ''}{formatMinutes(t.minutes)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
       </section>
 
       <section className="card">
@@ -321,29 +337,48 @@ function Training({ keepForWorkout }: { keepForWorkout: (sport: Sport, day: stri
         ) : !workouts.length ? (
           <p className="hint">Nothing logged yet. Walks, runs, rides, swims, gym and yoga sessions show up here.</p>
         ) : (
-          <ul className="mini-list">
+          <ul className="session-list">
             {workouts.slice(0, 12).map((w) => {
               const s = SPORTS.find((x) => x.id === w.sport)!
-              const pace = w.sport === 'run' && w.minutes && w.distance ? ` · ${formatClock((w.minutes * 60) / w.distance)}/mi` : ''
+              const day = formatDate(w.day).replace(/, \d{4}$/, '')
+              const sets = countSets([w])
+              const facts =
+                w.sport === 'lift'
+                  ? [sets ? `${sets} ${sets === 1 ? 'set' : 'sets'}` : '']
+                  : [
+                      w.distance ? `${w.distance} ${s.unit}` : '',
+                      w.minutes ? formatMinutes(w.minutes) : '',
+                      w.sport === 'run' && w.minutes && w.distance ? `${formatClock((w.minutes * 60) / w.distance)}/mi` : '',
+                    ]
               return (
-                <li key={w.id} className="mini-row workout-row">
-                  <span className="mini-date">{formatDate(w.day).replace(/, \d{4}$/, '')}</span>
-                  <span className="mini-title">
-                    <Icon name={s.icon} size="sm" /> {s.label}
-                    <small>
-                      {[w.distance ? `${w.distance} ${s.unit}` : '', w.minutes ? formatMinutes(w.minutes) : ''].filter(Boolean).join(' · ')}
-                      {pace}
-                      {w.notes ? ` · ${w.notes}` : ''}
-                    </small>
-                    {w.exercises && (
-                      <span className="lift-list">
-                        {w.exercises.map((x, i) => <span key={i}>{formatLift(x, unit)}</span>)}
-                      </span>
-                    )}
-                  </span>
-                  <button className="btn ghost sm icon x" onClick={() => remove(w, `${s.label.toLowerCase()} on ${formatDate(w.day).replace(/, \d{4}$/, '')}`)} aria-label={`Delete ${s.label} on ${formatDate(w.day)}`}>
-                    <Icon name="close" size="sm" />
-                  </button>
+                <li key={w.id} className="session workout-row">
+                  <div className="session-head">
+                    <Icon name={s.icon} size="sm" />
+                    <b>{s.label}</b>
+                    <span className="session-facts">{facts.filter(Boolean).join(' · ')}</span>
+                    <span className="session-date">{day}</span>
+                    <button className="btn ghost sm icon x" onClick={() => remove(w, `${s.label.toLowerCase()} on ${day}`)} aria-label={`Delete ${s.label} on ${formatDate(w.day)}`}>
+                      <Icon name="close" size="sm" />
+                    </button>
+                  </div>
+                  {w.notes && <p className="session-notes">{w.notes}</p>}
+                  {w.exercises && (
+                    <dl className="lift-log">
+                      {groupLifts(w.exercises, unit).map((g) => (
+                        <div key={g.name}>
+                          <dt>{g.name}</dt>
+                          <dd>
+                            {g.sets.filter((c) => c.text).map((c, i) => (
+                              <span key={i} className={`set-chip ${c.drop ? 'drop' : ''}`} title={c.drop ? 'Drop set' : undefined}>
+                                {c.drop && <><span aria-hidden>↓</span><span className="sr-only">Drop set: </span></>}
+                                {c.text}
+                              </span>
+                            ))}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                 </li>
               )
             })}

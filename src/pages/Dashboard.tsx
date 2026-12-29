@@ -6,7 +6,7 @@ import { booksFor, type Canon } from '../data/bible'
 import { useAuth } from '../lib/auth'
 import { useBibleReadings, useFastDays, useHabits, useListItems, useMeals, useSetting, useTrips, type Item, type ItemStatus, type Kind } from '../lib/db'
 import { addDays, bibleProgress, currentFeast, currentRamadan, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
-import { CALORIE_GOAL, MEALS, RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, sumCalories, upcomingRaces, type Race } from '../lib/health'
+import { CALORIE_GOAL, RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, sumCalories, upcomingRaces, type Race } from '../lib/health'
 import { useCustomLists, useHidden } from '../lib/prefs'
 import { showToast } from '../lib/toast'
 import { PRINCIPLES_DEFAULT, lineForToday, type Principles } from '../lib/principles'
@@ -243,7 +243,7 @@ function HealthTile() {
         <ul className="mini-list">
           {eaten.slice(0, 3).map((m) => (
             <li key={m.id} className="mini-row">
-              <span className="mini-title">{m.name}<small>{MEALS.find((x) => x.id === m.meal)?.label}</small></span>
+              <span className="mini-title">{m.name}</span>
               <span className="muted">{m.calories === undefined ? '—' : m.calories.toLocaleString()}</span>
             </li>
           ))}

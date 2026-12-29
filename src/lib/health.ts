@@ -125,18 +125,6 @@ export const lastNDays = (today: string, n: number) => Array.from({ length: n },
 
 /* ---------------- Meals ---------------- */
 
-export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack'
-
-export const MEALS: { id: MealKind; label: string; icon: string }[] = [
-  { id: 'breakfast', label: 'Breakfast', icon: 'bakery_dining' },
-  { id: 'lunch', label: 'Lunch', icon: 'lunch_dining' },
-  { id: 'dinner', label: 'Dinner', icon: 'dinner_dining' },
-  { id: 'snack', label: 'Snack', icon: 'nutrition' },
-]
-
-/** The meal someone is most likely logging at this hour. */
-export const mealForHour = (h: number): MealKind => (h >= 4 && h < 11 ? 'breakfast' : h >= 11 && h < 15 ? 'lunch' : h >= 17 && h < 22 ? 'dinner' : 'snack')
-
 /** Setting key: calories a day to aim for (null = no goal). */
 export const CALORIE_GOAL = 'health:calorie-goal'
 

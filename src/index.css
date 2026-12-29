@@ -42,6 +42,7 @@
   --shadow: 0 1px 2px rgba(31, 27, 22, 0.05), 0 1px 3px rgba(31, 27, 22, 0.04);
   --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --caps: 'Cinzel', Georgia, serif;
+  --serif: 'Cormorant Garamond', Georgia, serif;
   --sidebar: 232px;
 
   font-family: var(--sans);
@@ -920,9 +921,6 @@ a.dash-scroll { color: inherit; text-decoration: none; }
 .lift-head { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); font-weight: 600; }
 .lift-rows > .btn { justify-self: start; }
 .unit-flip { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px; padding: 0 5px; font: inherit; text-transform: lowercase; color: var(--accent-ink); cursor: pointer; }
-.lift-list { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.82rem; color: var(--text-2); margin-top: 2px; }
-.lift-list span::before { content: '·'; margin-right: 6px; color: var(--text-3); }
-.lift-list span:first-child::before { content: none; }
 .workout-row .mini-title { flex-wrap: wrap; }
 
 /* Faith: which Bible? */
@@ -931,11 +929,6 @@ a.dash-scroll { color: inherit; text-decoration: none; }
 .canon-ask .btn small { font-weight: 400; color: var(--text-2); font-size: 0.8rem; }
 
 /* Principles */
-.principle-today p { font-family: var(--serif); font-size: 1.5rem; line-height: 1.3; margin: 6px 0 0; text-wrap: balance; }
-.principle-lines { margin: 8px 0 0; padding-left: 1.4em; display: grid; gap: 6px; }
-.principle-lines li.now { color: var(--accent-ink); font-weight: 600; }
-.principle-note p { margin: 8px 0 0; line-height: 1.5; }
-.principle-note .line { display: block; }
 .lift-head span { white-space: nowrap; }
 @media (max-width: 520px) { .lift-head, .lift-row { grid-template-columns: minmax(0, 1fr) 44px 44px 58px 28px; gap: 4px; } }
 @media (max-width: 520px) { .habit-link { flex-basis: 100%; max-width: none; order: 5; } .habit-edit .btn:has(.btn-text) { order: 6; } }
@@ -1070,11 +1063,9 @@ button.heat-cell:focus-visible { outline: 2px solid var(--accent); outline-offse
 .meal-fields { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 92px) auto; gap: 8px; align-items: end; width: 100%; }
 .goal-field { width: 110px; }
 .meal-date { width: auto; }
-.meal-group { margin-top: 14px; }
-.meal-group-head { display: flex; justify-content: space-between; gap: 10px; font-size: 0.86rem; font-weight: 600; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
-.meal-group-head span { display: inline-flex; align-items: center; gap: 6px; }
-.meal-group .mini-title { white-space: normal; overflow-wrap: anywhere; }
-.meal-group .mini-row > .muted { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.meal-list { margin-top: 12px; }
+.meal-list .mini-title { white-space: normal; overflow-wrap: anywhere; }
+.meal-list .mini-row > .muted { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 1000px) {
   .meal-fields { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
   .meal-fields > .food { grid-column: 1 / -1; }
@@ -1088,3 +1079,50 @@ button.heat-cell:focus-visible { outline: 2px solid var(--accent); outline-offse
 /* Sidebar: drag to reorder. */
 .nav-item[data-slide] { user-select: none; }
 .nav-item.dragging { position: relative; z-index: 1; cursor: grabbing; background: var(--accent-soft); color: var(--text); box-shadow: var(--shadow-lift); }
+
+/* ---------------- Training log (Dec 29) ---------------- */
+.sport-pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); width: 100%; }
+.sport-pick button { justify-content: flex-start; }
+.training-stats { align-items: flex-start; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.session-list { list-style: none; margin: 0; padding: 0; }
+.session { padding: 12px 0; border-top: 1px solid var(--border); }
+.session:first-child { border-top: none; padding-top: 0; }
+.session-head { display: flex; align-items: center; gap: 7px; min-height: 26px; }
+.session-head > .icon { color: var(--accent); }
+.session-head b { font-weight: 600; }
+.session-facts { flex: 1; min-width: 0; font-size: 0.86rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.session-date { font-size: 0.8rem; color: var(--text-3); white-space: nowrap; }
+.session-notes { margin: 2px 0 0; font-size: 0.84rem; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+.lift-log { margin: 10px 0 0; display: grid; gap: 8px; }
+.lift-log > div { display: grid; grid-template-columns: minmax(90px, 132px) minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.lift-log dt { font-size: 0.86rem; font-weight: 550; overflow-wrap: anywhere; }
+.lift-log dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.set-chip { display: inline-flex; gap: 4px; padding: 2px 8px; border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.set-chip.drop { background: transparent; box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); }
+@media (max-width: 520px) { .lift-log > div { grid-template-columns: 1fr; gap: 4px; } }
+
+/* Cards stacked straight on a page (Add a section, Settings) keep a gap between them. */
+.page > .card + .card { margin-top: 14px; }
+@media (min-width: 821px) { .nav-item.add-section { margin-top: 10px; } }
+
+/* ---------------- Principles (Dec 29) ---------------- */
+.creed { display: grid; justify-items: center; gap: 18px; padding: 44px 32px 38px; text-align: center; color: var(--on-panel); background: radial-gradient(ellipse at top, color-mix(in srgb, var(--accent) 24%, var(--panel)), var(--panel) 70%); border-radius: var(--radius); box-shadow: var(--shadow); }
+.creed-label, .creed-count { font-family: var(--caps); font-size: 0.8rem; font-weight: 500; letter-spacing: 0.16em; color: #dcbc72; }
+.creed-label { display: flex; align-items: center; gap: 14px; text-transform: uppercase; }
+.creed-label::before, .creed-label::after { content: ''; width: 36px; height: 1px; background: currentColor; opacity: 0.6; }
+.creed-count i { font-family: var(--serif); font-size: 1rem; letter-spacing: 0; }
+.creed blockquote { margin: 0; max-width: 30ch; font-family: var(--serif); font-size: clamp(1.7rem, 3.6vw, 2.5rem); line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; }
+.creed-card { padding: 24px 28px; }
+.creed-title { margin: 0 0 16px; font-family: var(--caps); font-size: 1rem; font-weight: 700; letter-spacing: 0.08em; color: var(--accent-ink); }
+.creed-title::after { content: ''; display: block; width: 32px; height: 2px; margin-top: 9px; background: var(--accent); }
+.creed-lines { list-style: none; margin: 0; padding: 0; columns: 2 340px; column-gap: 40px; }
+.creed-lines li { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: baseline; padding: 9px 0; break-inside: avoid; font-family: var(--serif); font-size: 1.28rem; line-height: 1.3; overflow-wrap: anywhere; }
+.creed-num { font-family: var(--caps); font-size: 0.78rem; letter-spacing: 0.04em; color: var(--text-3); }
+.creed-lines li.now, .creed-lines li.now .creed-num { color: var(--accent-ink); }
+.creed-lines li.now { font-weight: 600; }
+.creed-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; align-items: start; }
+.creed-notes p { margin: 12px 0 0; line-height: 1.6; overflow-wrap: anywhere; }
+.creed-notes .line { display: block; }
+.creed-notes .bullet { position: relative; padding: 2px 0 2px 18px; }
+.creed-notes .bullet::before { content: ''; position: absolute; left: 3px; top: 0.75em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+@media (max-width: 520px) { .creed { padding: 32px 20px 28px; } .creed-card { padding: 20px; } }
