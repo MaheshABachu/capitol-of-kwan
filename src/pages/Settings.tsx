@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import Icon from '../components/Icon'
 import { PageHeader } from '../components/ui'
 import { trackers } from '../data/trackers'
-import { useHidden } from '../lib/prefs'
+import { useHidden, useSidebar } from '../lib/prefs'
 import { useTextSize, useTheme } from '../lib/theme'
 
 /** One on/off row. */
@@ -21,6 +21,7 @@ function Toggle({ label, hint, on, onChange, icon }: { label: string; hint?: str
 
 export default function Settings() {
   const { isShown, setShown } = useHidden()
+  const { items, move } = useSidebar()
   const [theme, toggleTheme] = useTheme()
   const [size, setSize] = useTextSize()
 
@@ -42,6 +43,21 @@ export default function Settings() {
             <Toggle key={t.slug} icon={t.icon} label={t.name} hint={t.blurb} on={isShown(`tracker:${t.slug}`)} onChange={(on) => setShown(`tracker:${t.slug}`, on)} />
           ))}
         <Link to="/add" className="btn sm" style={{ marginTop: 10 }}><Icon name="add_circle" size="sm" /> Make your own list</Link>
+      </section>
+
+      <section className="card settings-card">
+        <h2 className="card-title">Sidebar order</h2>
+        <p className="hint">Move sections up or down here. With a mouse, you can also drag them in the sidebar.</p>
+        <ul className="mini-list">
+          {items.map((s, i) => (
+            <li key={s.id} className="mini-row">
+              <Icon name={s.icon} size="sm" />
+              <span className="mini-title">{s.name}</span>
+              <button className="btn ghost sm icon" disabled={i === 0} onClick={() => move(s.id, items[i - 1].id)} aria-label={`Move ${s.name} up`}><Icon name="arrow_upward" size="sm" /></button>
+              <button className="btn ghost sm icon" disabled={i === items.length - 1} onClick={() => move(s.id, items[i + 1].id)} aria-label={`Move ${s.name} down`}><Icon name="arrow_downward" size="sm" /></button>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="card settings-card">

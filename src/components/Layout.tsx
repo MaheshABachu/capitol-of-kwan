@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { trackers } from '../data/trackers'
 import { signOut, useAuth } from '../lib/auth'
-import { useCustomLists, useHidden } from '../lib/prefs'
+import { useSidebar } from '../lib/prefs'
 import { useTheme } from '../lib/theme'
 import Icon from './Icon'
 import Toaster from './Toaster'
@@ -11,8 +11,9 @@ export default function Layout() {
   const { session } = useAuth()
   const [theme, toggleTheme] = useTheme()
   const dark = theme === 'dark'
-  const { isShown, loading: prefsLoading } = useHidden()
-  const { lists } = useCustomLists()
+  const { items, move, loading: prefsLoading } = useSidebar()
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [over, setOver] = useState<string | null>(null)
   const { pathname } = useLocation()
   const navRef = useRef<HTMLElement>(null)
   // On phones the nav is a sideways strip: keep the current page's tab in view.
@@ -21,7 +22,9 @@ export default function Layout() {
     window.scrollTo(0, 0) // a new page starts at its top
   }, [pathname])
   // Signed out: show every section as a preview. Signed in: only the ones added (once known).
-  const ready = trackers.filter((t) => t.ready && (!session || (!prefsLoading && isShown(`tracker:${t.slug}`))))
+  const ready = session
+    ? prefsLoading ? [] : items
+    : trackers.filter((t) => t.ready).map((t) => ({ id: t.slug, name: t.name, icon: t.icon, to: `/${t.slug}` }))
   const soon = trackers.filter((t) => !t.ready)
   const nav = ({ isActive }: { isActive: boolean }) => `nav-item ${isActive ? 'active' : ''}`
 
@@ -42,7 +45,31 @@ export default function Layout() {
 
         <div className="nav-section">{session ? 'Your sections' : 'Sections'}</div>
         {ready.map((t) => (
-          <NavLink key={t.slug} to={`/${t.slug}`} className={nav}>
+          <NavLink
+            key={t.id}
+            to={t.to}
+            className={({ isActive }) => `${nav({ isActive })} ${dragging === t.id ? 'dragging' : ''} ${over === t.id && dragging !== t.id ? 'drop' : ''}`}
+            title={session ? 'Drag to reorder' : undefined}
+            draggable={!!session}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move'
+              setDragging(t.id)
+            }}
+            onDragOver={(e) => {
+              if (!dragging) return
+              e.preventDefault()
+              setOver(t.id)
+            }}
+            onDrop={(e) => {
+              if (!dragging) return
+              e.preventDefault()
+              move(dragging, t.id)
+            }}
+            onDragEnd={() => {
+              setDragging(null)
+              setOver(null)
+            }}
+          >
             <Icon name={t.icon} /> {t.name}
           </NavLink>
         ))}
@@ -51,12 +78,6 @@ export default function Layout() {
             <Icon name={t.icon} /> {t.name} <span className="soon-tag">Soon</span>
           </NavLink>
         ))}
-        {session &&
-          lists.map((l) => (
-            <NavLink key={l.id} to={`/list/${l.id}`} className={nav}>
-              <Icon name={l.icon} /> {l.name}
-            </NavLink>
-          ))}
         {session && (
           <NavLink to="/add" className={({ isActive }) => `nav-item add-section ${isActive ? 'active' : ''}`}>
             <Icon name="add_circle" /> Add a section

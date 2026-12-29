@@ -1,7 +1,7 @@
 // Data hooks over Supabase. Every table is protected by row-level security,
 // so queries only ever see the signed-in user's rows; user_id defaults to auth.uid().
 import { useCallback, useEffect, useState } from 'react'
-import type { Sport } from './health'
+import type { MealKind, Sport } from './health'
 import { supabase } from './supabase'
 import { deleteWithUndo, isPendingDelete } from './undo'
 
@@ -601,4 +601,78 @@ export function useWorkouts() {
   )
 
   return { workouts, loading, error, clearError: () => setError(null), add, remove }
+}
+
+/* ---------------- Meals ---------------- */
+
+/** Something eaten. Calories are left out when they aren't known; protein is in grams. */
+export type Meal = { id: string; day: string; meal: MealKind; name: string; calories?: number; protein?: number; /** The numbers are Claude's guess. */ estimated?: boolean; createdAt: string }
+
+type MealRow = { id: string; day: string; meal: MealKind; name: string; calories: number | null; protein: number | null; estimated: boolean; created_at: string }
+
+const MEAL_COLS = 'id,day,meal,name,calories,protein,estimated,created_at'
+const mealFromRow = (r: MealRow): Meal => ({
+  id: r.id,
+  day: r.day,
+  meal: r.meal,
+  name: r.name,
+  calories: r.calories ?? undefined,
+  protein: r.protein ?? undefined,
+  estimated: r.estimated,
+  createdAt: r.created_at,
+})
+const newestMeal = (a: Meal, b: Meal) => b.day.localeCompare(a.day) || b.createdAt.localeCompare(a.createdAt)
+
+/** Meals, newest first. `since` limits them to that day onward. */
+export function useMeals(since?: string) {
+  const [meals, setMeals] = useState<Meal[]>([])
+  const [loading, setLoading] = useState(true)
+  const { error, check } = useErrors()
+
+  const load = useCallback(async () => {
+    const all: MealRow[] = []
+    for (let from = 0; ; from += 1000) {
+      let q = supabase.from('meals').select(MEAL_COLS)
+      if (since) q = q.gte('day', since)
+      const page = await q.order('day', { ascending: false }).order('created_at', { ascending: false }).order('id').range(from, from + 999)
+      if (!check(page)) break
+      all.push(...((page.data ?? []) as MealRow[]))
+      if ((page.data?.length ?? 0) < 1000) break
+    }
+    setMeals(all.map(mealFromRow).filter((m) => !isPendingDelete(m.id)))
+    setLoading(false)
+  }, [since, check])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const add = useCallback(
+    async (m: Omit<Meal, 'id' | 'createdAt'>) => {
+      const res = await supabase
+        .from('meals')
+        .insert({ day: m.day, meal: m.meal, name: m.name, calories: m.calories ?? null, protein: m.protein ?? null })
+        .select(MEAL_COLS)
+      if (check(res)) setMeals((prev) => [...(res.data as MealRow[]).map(mealFromRow), ...prev].sort(newestMeal))
+      return !res.error
+    },
+    [check],
+  )
+
+  const remove = useCallback(
+    (m: Meal) =>
+      deleteWithUndo({
+        id: m.id,
+        text: `Deleted “${m.name}”`,
+        hide: () => setMeals((prev) => prev.filter((x) => x.id !== m.id)),
+        restore: () => setMeals((prev) => [...prev, m].sort(newestMeal)),
+        commit: async () => {
+          const res = await supabase.from('meals').delete().eq('id', m.id)
+          if (!check(res)) load()
+        },
+      }),
+    [check, load],
+  )
+
+  return { meals, loading, error, add, remove }
 }

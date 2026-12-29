@@ -68,8 +68,8 @@ export default function OAuthConsent() {
                 <strong>{details.client.name || 'This app'}</strong> wants to use your Capitol of Kwan account. It will be able to:
               </p>
               <ul className="consent-list">
-                <li>See your books, movies, albums, guitar songs, habits, workouts and races</li>
-                <li>Add to your lists, update status, ratings and notes, check off habits and log workouts</li>
+                <li>See your books, movies, albums, guitar songs, habits, meals, workouts and races</li>
+                <li>Add to your lists, update status, ratings and notes, check off habits, and log meals and workouts</li>
               </ul>
               <p className="hint">It can't delete anything. You'll go back to {host(details.redirect_uri) ?? 'the app'} after you choose.</p>
               <div className="consent-actions">

@@ -4,9 +4,9 @@ import Icon from '../components/Icon'
 import { ProgressBar } from '../components/ui'
 import { booksFor, type Canon } from '../data/bible'
 import { useAuth } from '../lib/auth'
-import { useBibleReadings, useFastDays, useHabits, useListItems, useSetting, useTrips, type Item, type ItemStatus, type Kind } from '../lib/db'
+import { useBibleReadings, useFastDays, useHabits, useListItems, useMeals, useSetting, useTrips, type Item, type ItemStatus, type Kind } from '../lib/db'
 import { addDays, bibleProgress, currentFeast, currentRamadan, cycleFast, type Feast, type RamadanPlan } from '../lib/faith'
-import { RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, upcomingRaces, type Race } from '../lib/health'
+import { CALORIE_GOAL, MEALS, RACES_DEFAULT, RACE_ICON, currentStreak, raceCountdown, sumCalories, upcomingRaces, type Race } from '../lib/health'
 import { useCustomLists, useHidden } from '../lib/prefs'
 import { showToast } from '../lib/toast'
 import { PRINCIPLES_DEFAULT, lineForToday, type Principles } from '../lib/principles'
@@ -41,6 +41,7 @@ export default function Dashboard() {
       </header>
 
       <div className="dash-grid">
+        {show('habits') && <HabitsTile />}
         {show('health') && <HealthTile />}
         {show('religious') && <FaithTile />}
         {show('books') && <ListTile kind="book" title="Books" icon="menu_book" to="/books" noun="books" mode="active" doneVerb="Finished" startVerb="Start reading" activeLabel="Reading" />}
@@ -55,7 +56,7 @@ export default function Dashboard() {
           <Link to="/add" className="card tile add-tile">
             <Icon name="add_circle" />
             <b>Add a section</b>
-            <span>Guitar, events, faith, health and habits, principles, or a list of your own.</span>
+            <span>Guitar, events, faith, habits, health, principles, or a list of your own.</span>
           </Link>
         )}
       </div>
@@ -172,22 +173,19 @@ function ListTile({
   )
 }
 
-/* ---------------- Health & Habits tile ---------------- */
+/* ---------------- Habits tile ---------------- */
 
-function HealthTile() {
+function HabitsTile() {
   const { habits, checks, loading, toggle } = useHabits()
-  const [races] = useSetting<Race[]>('health:races', RACES_DEFAULT)
   const today = todayISO()
   const live = habits.filter((h) => !h.archived)
   const kept = live.filter((h) => checks[h.id]?.has(today)).length
-  const next = upcomingRaces(races).find((r) => r.date && daysUntil(r.date) >= 0)
-  const cd = next && raceCountdown(next)
 
   return (
     <section className="card tile">
       <div className="card-head">
-        <h2 className="card-title"><Icon name="fitness_center" /> Health & Habits</h2>
-        <Link to="/health" className="card-link">Open →</Link>
+        <h2 className="card-title"><Icon name="task_alt" /> Habits</h2>
+        <Link to="/habits" className="card-link">Open →</Link>
       </div>
       <div className="tile-top">
         <span className="big">{kept}<small> / {live.length} habits today</small></span>
@@ -197,7 +195,7 @@ function HealthTile() {
       {loading ? (
         <p className="hint">Loading…</p>
       ) : !live.length ? (
-        <p className="hint">No habits yet. <Link to="/health" className="linkish">Set them up</Link></p>
+        <p className="hint">No habits yet. <Link to="/habits" className="linkish">Set them up</Link></p>
       ) : (
         <div className="chip-row">
           {live.map((h) => {
@@ -210,6 +208,47 @@ function HealthTile() {
             )
           })}
         </div>
+      )}
+    </section>
+  )
+}
+
+/* ---------------- Health tile ---------------- */
+
+function HealthTile() {
+  const today = todayISO()
+  const { meals, loading } = useMeals(today)
+  const [goal] = useSetting<number | null>(CALORIE_GOAL, null)
+  const [races] = useSetting<Race[]>('health:races', RACES_DEFAULT)
+  const eaten = meals.filter((m) => m.day === today)
+  const total = sumCalories(eaten)
+  const next = upcomingRaces(races).find((r) => r.date && daysUntil(r.date) >= 0)
+  const cd = next && raceCountdown(next)
+
+  return (
+    <section className="card tile">
+      <div className="card-head">
+        <h2 className="card-title"><Icon name="fitness_center" /> Health</h2>
+        <Link to="/health" className="card-link">Open →</Link>
+      </div>
+      <div className="tile-top">
+        <span className="big">{total.toLocaleString()}<small>{goal ? ` / ${goal.toLocaleString()}` : ''} calories today</small></span>
+      </div>
+      {goal && <ProgressBar value={total} max={goal} label="Calories today" />}
+      {loading ? (
+        <p className="hint">Loading…</p>
+      ) : !eaten.length ? (
+        <p className="hint">No meals logged today. <Link to="/health" className="linkish">Log one</Link></p>
+      ) : (
+        <ul className="mini-list">
+          {eaten.slice(0, 3).map((m) => (
+            <li key={m.id} className="mini-row">
+              <span className="mini-title">{m.name}<small>{MEALS.find((x) => x.id === m.meal)?.label}</small></span>
+              <span className="muted">{m.calories === undefined ? '—' : m.calories.toLocaleString()}</span>
+            </li>
+          ))}
+          {eaten.length > 3 && <li className="mini-row hint">+{eaten.length - 3} more</li>}
+        </ul>
       )}
       {next && cd && (
         <div className="status-line">

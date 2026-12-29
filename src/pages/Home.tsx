@@ -4,7 +4,7 @@ import { STARTER_SECTIONS, trackers } from '../data/trackers'
 
 const STEPS = [
   { n: 'I', title: 'Start small', text: 'Every account opens with Books, Movies and Music. Search a title and its cover comes with it.' },
-  { n: 'II', title: 'Add what you need', text: 'Guitar, events and trips, faith, health and habits, principles, or a list you make yourself: restaurants, shows, gift ideas.' },
+  { n: 'II', title: 'Add what you need', text: 'Guitar, events and trips, faith, habits, health, principles, or a list you make yourself: restaurants, shows, gift ideas.' },
   { n: 'III', title: 'Tick it off', text: 'Mark things done in one tap, rate them, keep a streak. Undo is always one tap away.' },
 ]
 
@@ -19,7 +19,7 @@ export default function Home() {
           Capitol <em>of</em> Kwan
         </h1>
         <p className="pitch">
-          Keep the books you read, films you watch and albums you love in one place, then add whatever else you want to follow: habits, workouts, concerts and trips, songs to learn, or lists of your own.
+          Keep the books you read, films you watch and albums you love in one place, then add whatever else you want to follow: habits, meals, workouts, concerts and trips, songs to learn, or lists of your own.
         </p>
         <div className="hero-cta">
           <Link to="/signin?mode=signup" className="cta-primary">Create a free account</Link>

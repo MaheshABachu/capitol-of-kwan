@@ -9,6 +9,7 @@ import { findCover, lookups } from '../../src/lib/lookup.js'
 const KINDS = ['book', 'movie', 'album', 'song'] as const
 const STATUSES = ['todo', 'active', 'done', 'dropped'] as const
 const SPORTS = ['walk', 'run', 'bike', 'swim', 'lift', 'yoga', 'other'] as const
+const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const
 /** A built-in list, or the id ("c-…") of a list the user made. */
 type Kind = (typeof KINDS)[number] | `c-${string}`
 
@@ -259,7 +260,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
       const day = date ?? today()
       try {
         const habits = await habitsFor(db, day)
-        return ok({ date: day, habits: habits.length ? habits : 'No habits set up yet. Add them on the Health & Habits page.' })
+        return ok({ date: day, habits: habits.length ? habits : 'No habits set up yet. Add them on the Habits page.' })
       } catch (e) {
         return fail((e as Error).message)
       }
@@ -369,6 +370,58 @@ export function buildServer(db: SupabaseClient, userId: string) {
   )
 
   server.registerTool(
+    'log_meal',
+    {
+      title: 'Log a meal',
+      description:
+        "Record something the user ate, with calories and protein. If they don't give calories, estimate them from the food and portion, set estimated to true, and tell them it's an estimate. Returns the day's total and what's left of their goal.",
+      inputSchema: {
+        name: z.string().trim().min(1).max(200).describe('What they ate, e.g. "Burrito bowl"'),
+        meal: z.enum(MEALS),
+        calories: z.number().int().min(0).max(20000).optional(),
+        protein: z.number().int().min(0).max(2000).optional().describe('Grams'),
+        estimated: z.boolean().default(false).describe('true if you worked out any of the numbers rather than the user giving them'),
+        date: isoDate.optional(),
+      },
+    },
+    async ({ name, meal, calories, protein, estimated, date }) => {
+      const day = date ?? today()
+      const res = await db
+        .from('meals')
+        .insert({ day, meal, name, calories: calories ?? null, protein: protein ?? null, estimated })
+        .select('day,meal,name,calories,protein,estimated')
+        .single()
+      if (res.error) return fail(res.error.message)
+      // The meal is saved by now: a failed total must not look like a failed log, or it gets logged twice.
+      const summary = await mealDays(db, day, day).then((d) => d[0], () => undefined)
+      const goal = await calorieGoal(db)
+      return ok({ logged: res.data, dayTotal: summary && { calories: summary.calories, protein: summary.protein }, goal, left: goal && summary ? goal - summary.calories : undefined })
+    },
+  )
+
+  server.registerTool(
+    'get_meals',
+    {
+      title: 'Meals and calories',
+      description: "What the user ate, with calorie and protein totals per day, their daily calorie goal and what's left of it on the last day asked for.",
+      inputSchema: { days: z.number().int().min(1).max(31).default(1).describe('How many days, ending on date'), date: isoDate.optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ days, date }) => {
+      const end = date ?? today()
+      const from = addDays(end, -(days - 1))
+      try {
+        const list = await mealDays(db, from, end)
+        const goal = await calorieGoal(db)
+        const eaten = list.find((d) => d.day === end)?.calories ?? 0
+        return ok({ from, to: end, goal: goal ?? 'No goal set', left: goal ? goal - eaten : undefined, days: list.length ? list : 'No meals logged.' })
+      } catch (e) {
+        return fail((e as Error).message)
+      }
+    },
+  )
+
+  server.registerTool(
     'get_races',
     {
       title: 'Races and shows',
@@ -378,7 +431,7 @@ export function buildServer(db: SupabaseClient, userId: string) {
     },
     async ({ date }) => {
       const races = await allRaces(db)
-      if (!races) return ok({ races: 'No races saved yet. Add them on the Health & Habits page.' })
+      if (!races) return ok({ races: 'No races saved yet. Add them on the Health page.' })
       const day = date ?? today()
       return ok({ races: races.map((r) => ({ ...r, daysToGo: r.date ? daysBetween(day, r.date) : undefined })) })
     },
@@ -388,6 +441,32 @@ export function buildServer(db: SupabaseClient, userId: string) {
 }
 
 const daysBetween = (a: string, b: string) => Math.round((+new Date(`${b}T00:00:00Z`) - +new Date(`${a}T00:00:00Z`)) / 86_400_000)
+
+const calorieGoal = async (db: SupabaseClient) => (await setting<number | null>(db, 'health:calorie-goal')) ?? undefined
+
+type MealRow = { day: string; meal: string; name: string; calories: number | null; protein: number | null; estimated: boolean }
+
+/** Meals grouped by day, newest day first, with totals. */
+async function mealDays(db: SupabaseClient, from: string, to: string) {
+  const { data, error } = await db
+    .from('meals')
+    .select('day,meal,name,calories,protein,estimated')
+    .gte('day', from)
+    .lte('day', to)
+    .order('day', { ascending: false })
+    .order('created_at')
+  if (error) throw new Error(error.message)
+  const days = new Map<string, { day: string; calories: number; protein: number; withoutCalories: number; meals: Omit<MealRow, 'day'>[] }>()
+  for (const { day, ...m } of (data ?? []) as MealRow[]) {
+    if (!days.has(day)) days.set(day, { day, calories: 0, protein: 0, withoutCalories: 0, meals: [] })
+    const d = days.get(day)!
+    d.calories += m.calories ?? 0
+    d.protein += m.protein ?? 0
+    if (m.calories === null) d.withoutCalories++
+    d.meals.push(m)
+  }
+  return [...days.values()]
+}
 
 async function allRaces(db: SupabaseClient) {
   return setting<Race[]>(db, 'health:races')

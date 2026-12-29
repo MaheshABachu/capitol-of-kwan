@@ -22,7 +22,7 @@ export type Race = {
 export const HALF_MI = 13.1094
 export const FULL_MI = 26.2188
 
-/** New accounts start with no races; add your own on the Health & Habits page. */
+/** New accounts start with no races; add your own on the Health page. */
 export const RACES_DEFAULT: Race[] = []
 
 export const RACE_ICON: Record<RaceKind, string> = { tri: 'pool', run: 'directions_run', show: 'fitness_center' }
@@ -122,6 +122,25 @@ export function keptRate(days: Set<string>, today: string, n = 30) {
 }
 
 export const lastNDays = (today: string, n: number) => Array.from({ length: n }, (_, i) => addDays(today, i - n + 1))
+
+/* ---------------- Meals ---------------- */
+
+export type MealKind = 'breakfast' | 'lunch' | 'dinner' | 'snack'
+
+export const MEALS: { id: MealKind; label: string; icon: string }[] = [
+  { id: 'breakfast', label: 'Breakfast', icon: 'bakery_dining' },
+  { id: 'lunch', label: 'Lunch', icon: 'lunch_dining' },
+  { id: 'dinner', label: 'Dinner', icon: 'dinner_dining' },
+  { id: 'snack', label: 'Snack', icon: 'nutrition' },
+]
+
+/** The meal someone is most likely logging at this hour. */
+export const mealForHour = (h: number): MealKind => (h >= 4 && h < 11 ? 'breakfast' : h >= 11 && h < 15 ? 'lunch' : h >= 17 && h < 22 ? 'dinner' : 'snack')
+
+/** Setting key: calories a day to aim for (null = no goal). */
+export const CALORIE_GOAL = 'health:calorie-goal'
+
+export const sumCalories = (list: { calories?: number }[]) => list.reduce((n, m) => n + (m.calories ?? 0), 0)
 
 /* ---------------- Training log ---------------- */
 

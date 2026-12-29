@@ -1,6 +1,6 @@
 # Capitol of Kwan
 
-A personal tracker for a year of goals: books, movies, albums, guitar songs, trips, faith (Bible reading, Ramadan, Our Lady of Guadalupe), and health & habits (daily habits, a training log, races).
+A personal tracker for a year of goals: books, movies, albums, guitar songs, trips, faith (Bible reading, Ramadan, Our Lady of Guadalupe), daily habits, and health (meals and calories, a training log, races).
 
 Live: https://capitol-of-kwan.vercel.app
 

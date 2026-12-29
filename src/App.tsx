@@ -7,6 +7,7 @@ import Books from './pages/Books'
 import CustomList from './pages/CustomList'
 import Dashboard from './pages/Dashboard'
 import Guitar from './pages/Guitar'
+import Habits from './pages/Habits'
 import Health from './pages/Health'
 import Home from './pages/Home'
 import Movies from './pages/Movies'
@@ -49,7 +50,7 @@ export default function App() {
             <Route path="add" element={guard(<AddSection />)} />
             <Route path="list/:id" element={guard(<CustomList />)} />
             <Route path="settings" element={guard(<Settings />)} />
-            <Route path="habits" element={<Navigate to="/health" replace />} />
+            <Route path="habits" element={guard(<Habits />)} />
             <Route path="faith" element={<Navigate to="/religious" replace />} />
             <Route path=":slug" element={<TrackerPlaceholder />} />
           </Route>

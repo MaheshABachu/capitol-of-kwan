@@ -16,6 +16,7 @@ export default function DraftField({
   multiline?: boolean
   placeholder?: string
   rows?: number
+  inputMode?: 'numeric' | 'decimal'
 }) {
   const [draft, setDraft] = useState(value ?? '')
   const [state, setState] = useState<'idle' | 'typing' | 'saved'>('idle')

@@ -17,7 +17,8 @@ export const trackers: Tracker[] = [
   { slug: 'guitar', name: 'Guitar', icon: 'queue_music', blurb: 'Songs to learn, with lesson links.', ready: true },
   { slug: 'events', name: 'Events', icon: 'event', blurb: 'Concerts, games, trips and the dates you’re looking forward to.', ready: true },
   { slug: 'religious', name: 'Faith', icon: 'church', blurb: 'Read the Bible through; Ramadan and feast days if you keep them.', ready: true },
-  { slug: 'health', name: 'Health & Habits', icon: 'fitness_center', blurb: 'Daily habits, workouts and races to train for.', ready: true },
+  { slug: 'habits', name: 'Habits', icon: 'task_alt', blurb: 'Daily habits, streaks and a year at a glance.', ready: true },
+  { slug: 'health', name: 'Health', icon: 'fitness_center', blurb: 'Meals and calories, workouts and races to train for.', ready: true },
   { slug: 'principles', name: 'Principles', icon: 'auto_stories', blurb: 'Lines to live by, one shown each day, plus your goals.', ready: true },
 ]
 
